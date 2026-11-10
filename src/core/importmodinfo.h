@@ -63,6 +63,8 @@ struct ImportModInfo
   std::string remote_download_url = "";
   /*! \brief If !=-1: The mod should be added to this mods group after installation. */
   int target_group_id = -1;
+  /*! \brief If !=-1: The new mod will be grouped with the mod with this id. */
+  int parent_mod_id = -1;
   /*! \brief Id assigned to this mod by Limo. */
   int limo_mod_id = -1;
   /*! \brief This is where the mod should be stored after extraction/ download. */

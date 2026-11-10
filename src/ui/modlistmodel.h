@@ -7,14 +7,16 @@
 
 #include "../core/modinfo.h"
 #include "modlistproxymodel.h"
-#include <QAbstractTableModel>
+#include <QAbstractItemModel>
 #include <QComboBox>
 
 
 /*!
  * \brief Manages and provides access to the data displayed in the mod list.
+ *
+ * Mods which were split from another mod are displayed as children of that mod.
  */
-class ModListModel : public QAbstractTableModel
+class ModListModel : public QAbstractItemModel
 {
   Q_OBJECT
 
@@ -78,6 +80,8 @@ public:
   static constexpr int mod_size_role = 274;
   /*! \brief Role representing the version of a mod. */
   static constexpr int mod_version_role = 275;
+  /*! \brief Role representing the id of the mod this mod was split from. */
+  static constexpr int parent_mod_id_role = 276;
 
   /*!
    * \brief Returns the horizontal header section names.
@@ -101,6 +105,22 @@ public:
    * \return The number of columns.
    */
   int columnCount(const QModelIndex& parent = QModelIndex()) const override;
+  /*!
+   * \brief Creates a model index for the given row, column and parent.
+   * \param row Row of the index.
+   * \param column Column of the index.
+   * \param parent Parent index.
+   * \return The index.
+   */
+  QModelIndex index(int row,
+                    int column,
+                    const QModelIndex& parent = QModelIndex()) const override;
+  /*!
+   * \brief Returns the parent of the given index.
+   * \param index Target index.
+   * \return The parent index.
+   */
+  QModelIndex parent(const QModelIndex& index) const override;
   /*!
    * \brief Used to access the data stored in this model.
    *
@@ -150,12 +170,34 @@ public:
   void setIsEditable(bool is_editable);
 
 private:
+  /*! \brief A single mod in the model's tree. */
+  struct Node
+  {
+    /*! \brief Creates a node for the given mod. */
+    explicit Node(const ModInfo& mod_info) : info(mod_info) {}
+
+    /*! \brief Data for this mod. */
+    ModInfo info;
+    /*! \brief Index of the parent node, or -1 if this is a root node. */
+    int parent = -1;
+    /*! \brief Indices of all child nodes. */
+    std::vector<int> children;
+    /*! \brief Row of this node within its parent. */
+    int row = 0;
+  };
+
   /*! \brief The proxy model used to sort and filter this model. */
   ModListProxyModel* proxy_model_;
-  /*! \brief All mods which are either not part of a group or the groups active member. */
-  std::vector<ModInfo> active_mods_;
   /*! \brief All mods. */
   std::vector<ModInfo> mods_;
+  /*! \brief All currently visible mods as a tree. */
+  std::vector<Node> nodes_;
+  /*! \brief Indices of all root nodes. */
+  std::vector<int> roots_;
+  /*! \brief Indices of all nodes in their original order. */
+  std::vector<int> flat_nodes_;
+  /*! \brief Maps mod ids to their node index. */
+  std::map<int, int> id_to_node_;
   /*! \brief Maps mod ids to the group they belong to. */
   std::map<int, int> group_map_;
   /*! \brief For every group: A vector of mod ids in that group. */
@@ -176,9 +218,16 @@ private:
   std::map<int, QString> mod_size_strings_;
 
   /*!
-   * \brief Checks if the mod at the given mod has an update.
-   * \param row Row of the mod.
+   * \brief Creates an index for the node with the given index.
+   * \param node Node index.
+   * \param column Column of the index.
+   * \return The index.
+   */
+  QModelIndex indexForNode(int node, int column = 0) const;
+  /*!
+   * \brief Checks if the mod at the given node has an update.
+   * \param node Node index.
    * \return True of the mod has an update.
    */
-  bool modHasUpdate(int row) const;
+  bool modHasUpdate(int node) const;
 };

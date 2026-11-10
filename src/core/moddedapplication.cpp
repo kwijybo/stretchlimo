@@ -158,7 +158,8 @@ void ModdedApplication::installMod(const ImportModInfo& info)
                                time_now,
                                info.remote_mod_id,
                                info.remote_file_id,
-                               info.remote_type);
+                               info.remote_type,
+                               info.parent_mod_id);
   installer_map_[mod_id] = info.installer;
   progress_node.child(0).advance();
   if(info.target_group_id >= 0)
@@ -182,11 +183,20 @@ void ModdedApplication::installMod(const ImportModInfo& info)
 void ModdedApplication::uninstallMods(const std::vector<int>& mod_ids,
                                       const std::string& installer_type)
 {
+  std::vector<int> uninstall_targets;
+  for(int mod_id : mod_ids)
+  {
+    for(int grouped_mod : getGroupedMods(mod_id))
+    {
+      if(str::find(uninstall_targets, grouped_mod) == uninstall_targets.end())
+        uninstall_targets.push_back(grouped_mod);
+    }
+  }
   std::vector<float> weights;
   std::vector<std::vector<int>> update_targets;
   for(int depl = 0; depl < deployers_.size(); depl++)
     update_targets.push_back({});
-  for(int mod_id : mod_ids)
+  for(int mod_id : uninstall_targets)
   {
     if(group_map_.contains(mod_id))
       removeModFromGroup(mod_id, false);
@@ -286,7 +296,22 @@ void ModdedApplication::removeModFromDeployer(int deployer,
 
 void ModdedApplication::setModStatus(int deployer, int mod_id, bool status)
 {
-  deployers_[deployer]->setModStatus(mod_id, status);
+  const auto grouped_mods = getGroupedMods(mod_id);
+  if(grouped_mods.size() <= 1)
+  {
+    deployers_[deployer]->setModStatus(mod_id, status);
+  }
+  else
+  {
+    for(int grouped_mod : grouped_mods)
+    {
+      for(int depl = 0; depl < deployers_.size(); depl++)
+      {
+        if(deployers_[depl]->hasMod(grouped_mod))
+          deployers_[depl]->setModStatus(grouped_mod, status);
+      }
+    }
+  }
   updateSettings(true);
 }
 
@@ -382,7 +407,8 @@ std::vector<ModInfo> ModdedApplication::getModInfo() const
       group,
       is_active,
       manual_tag_map_.contains(mod.id) ? manual_tag_map_.at(mod.id) : std::vector<std::string>{},
-      auto_tag_map_.contains(mod.id) ? auto_tag_map_.at(mod.id) : std::vector<std::string>{});
+      auto_tag_map_.contains(mod.id) ? auto_tag_map_.at(mod.id) : std::vector<std::string>{},
+      mod.parent_mod_id);
   }
   return mod_info;
 }
@@ -793,6 +819,59 @@ int ModdedApplication::getModGroup(int mod_id)
   if(!group_map_.contains(mod_id))
     return -1;
   return group_map_[mod_id];
+}
+
+int ModdedApplication::getModParent(int mod_id) const
+{
+  auto iter = std::find_if(
+    installed_mods_.begin(), installed_mods_.end(), [mod_id](const Mod& mod)
+    { return mod.id == mod_id; });
+  if(iter == installed_mods_.end())
+    return -1;
+  return iter->parent_mod_id;
+}
+
+std::vector<int> ModdedApplication::getGroupedMods(int mod_id) const
+{
+  auto mod_exists = [this](int id)
+  {
+    return std::find_if(installed_mods_.begin(),
+                        installed_mods_.end(),
+                        [id](const Mod& mod) { return mod.id == id; }) != installed_mods_.end();
+  };
+  if(!mod_exists(mod_id))
+    return {};
+
+  int root = mod_id;
+  std::unordered_set<int> visited;
+  while(visited.insert(root).second)
+  {
+    auto iter = std::find_if(installed_mods_.begin(),
+                             installed_mods_.end(),
+                             [root](const Mod& mod) { return mod.id == root; });
+    if(iter == installed_mods_.end() || iter->parent_mod_id == -1 ||
+       !mod_exists(iter->parent_mod_id))
+      break;
+    root = iter->parent_mod_id;
+  }
+
+  std::vector<int> grouped_mods;
+  std::vector<int> pending{ root };
+  while(!pending.empty())
+  {
+    const int current = pending.back();
+    pending.pop_back();
+    if(str::find(grouped_mods, current) != grouped_mods.end())
+      continue;
+    grouped_mods.push_back(current);
+    for(const auto& mod : installed_mods_)
+    {
+      if(mod.parent_mod_id == current &&
+         str::find(grouped_mods, mod.id) == grouped_mods.end())
+        pending.push_back(mod.id);
+    }
+  }
+  return grouped_mods;
 }
 
 void ModdedApplication::sortModsByConflicts(int deployer)
@@ -1745,6 +1824,15 @@ void ModdedApplication::updateState(bool read)
                        (staging_dir_ / CONFIG_FILE_NAME).string() + "\"");
     installer_map_[installed_mods[i]["id"].asInt()] = installer;
   }
+  for(auto& mod : installed_mods_)
+  {
+    if(mod.parent_mod_id == mod.id ||
+       std::find_if(installed_mods_.begin(),
+                    installed_mods_.end(),
+                    [&mod](const Mod& other) { return other.id == mod.parent_mod_id; }) ==
+         installed_mods_.end())
+      mod.parent_mod_id = -1;
+  }
   Json::Value groups = json_settings_["groups"];
   for(int group = 0; group < groups.size(); group++)
   {
@@ -2004,6 +2092,7 @@ void ModdedApplication::splitMod(int mod_id, int deployer)
     ImportModInfo info;
     info.deployers = { depl };
     info.target_group_id = -1;
+    info.parent_mod_id = mod_id;
     auto iter =
       str::find_if(installed_mods_, [mod_id](const auto& mod) { return mod.id == mod_id; });
     if(iter == installed_mods_.end())

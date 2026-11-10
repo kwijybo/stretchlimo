@@ -5,10 +5,15 @@
 #include <QIcon>
 #include <QPainter>
 #include <QTableView>
+#include <ranges>
+#include <unordered_set>
+
+
+namespace str = std::ranges;
 
 
 ModListModel::ModListModel(ModListProxyModel* proxy, QObject* parent) :
-  QAbstractTableModel(parent), proxy_model_(proxy)
+  QAbstractItemModel(parent), proxy_model_(proxy)
 {}
 
 QVariant ModListModel::headerData(int section, Qt::Orientation orientation, int role) const
@@ -41,7 +46,14 @@ QVariant ModListModel::headerData(int section, Qt::Orientation orientation, int 
 
 int ModListModel::rowCount(const QModelIndex& parent) const
 {
-  return active_mods_.size();
+  if(parent.column() > 0)
+    return 0;
+  if(!parent.isValid())
+    return roots_.size();
+  const int node = parent.internalId();
+  if(node < 0 || node >= nodes_.size())
+    return 0;
+  return nodes_[node].children.size();
 }
 
 int ModListModel::columnCount(const QModelIndex& parent) const
@@ -49,12 +61,51 @@ int ModListModel::columnCount(const QModelIndex& parent) const
   return 8;
 }
 
+QModelIndex ModListModel::index(int row, int column, const QModelIndex& parent) const
+{
+  if(row < 0 || column < 0 || column >= columnCount(parent))
+    return QModelIndex();
+  if(!parent.isValid())
+  {
+    if(row >= roots_.size())
+      return QModelIndex();
+    return indexForNode(roots_[row], column);
+  }
+  if(parent.column() > 0)
+    return QModelIndex();
+  const int parent_node = parent.internalId();
+  if(parent_node < 0 || parent_node >= nodes_.size() ||
+     row >= nodes_[parent_node].children.size())
+    return QModelIndex();
+  return indexForNode(nodes_[parent_node].children[row], column);
+}
+
+QModelIndex ModListModel::parent(const QModelIndex& index) const
+{
+  if(!index.isValid())
+    return QModelIndex();
+  const int node = index.internalId();
+  if(node < 0 || node >= nodes_.size() || nodes_[node].parent < 0)
+    return QModelIndex();
+  return indexForNode(nodes_[node].parent);
+}
+
+QModelIndex ModListModel::indexForNode(int node, int column) const
+{
+  if(node < 0 || node >= nodes_.size())
+    return QModelIndex();
+  return createIndex(nodes_[node].row, column, quintptr(node));
+}
+
 QVariant ModListModel::data(const QModelIndex& index, int role) const
 {
-  // 0:Action | 1:Name | 2:Version | 3:ID | 4:Installation Time | 5:Deployers
   if(!index.isValid())
     return QVariant();
-  const int row = index.row();
+  const int node = index.internalId();
+  if(node < 0 || node >= nodes_.size())
+    return QVariant();
+  const auto& info = nodes_[node].info;
+  const int mod_id = info.mod.id;
   const int col = index.column();
 
   if(role == icon_role && col == action_col)
@@ -63,117 +114,128 @@ QVariant ModListModel::data(const QModelIndex& index, int role) const
   if(role == Qt::DisplayRole || role == sort_role)
   {
     if(col == name_col)
-      return QString::fromStdString(active_mods_[row].mod.name);
+      return QString::fromStdString(info.mod.name);
     if(col == version_col)
-      return QString::fromStdString(active_mods_[row].mod.version);
+      return QString::fromStdString(info.mod.version);
     if(col == id_col && role == Qt::DisplayRole)
-      return QString::number(active_mods_[row].mod.id);
+      return QString::number(mod_id);
     if(col == id_col && role == sort_role)
-      return active_mods_[row].mod.id;
+      return mod_id;
     if(col == time_col)
     {
       std::stringstream ss;
-      ss << std::put_time(std::localtime(&active_mods_[row].mod.install_time), "%F %T");
+      ss << std::put_time(std::localtime(&info.mod.install_time), "%F %T");
       return QString::fromStdString(ss.str());
     }
     if(col == size_col)
-      return mod_size_strings_.at(active_mods_[row].mod.id);
+      return mod_size_strings_.at(mod_id);
     if(col == deployers_col)
     {
       QStringList deployers;
-      for(const auto& depl : active_mods_[row].deployers)
+      for(const auto& depl : info.deployers)
         deployers.append(depl.c_str());
       return deployers.join(", ");
     }
     if(col == tags_col)
     {
       QStringList tags;
-      for(const auto& tag : manual_tag_map_.at(active_mods_[row].mod.id))
+      for(const auto& tag : manual_tag_map_.at(mod_id))
         tags.append(tag.c_str());
-      for(const auto& tag : auto_tag_map_.at(active_mods_[row].mod.id))
+      for(const auto& tag : auto_tag_map_.at(mod_id))
         tags.append(tag.c_str());
       tags.sort(Qt::CaseInsensitive);
-      if(modHasUpdate(row))
+      if(modHasUpdate(node))
         tags.insert(0, "[Has Update]");
       return tags.join(", ");
     }
   }
   if(role == Qt::ForegroundRole)
   {
-    if(modHasUpdate(row))
+    if(modHasUpdate(node))
       return QBrush(colors::GREEN);
   }
   if(role == version_list_role)
   {
     if(col == version_col)
     {
-      const int group = active_mods_[row].group;
+      const int group = info.group;
       if(group >= 0)
         return group_versions_.at(group);
       else
-        return QStringList(active_mods_[row].mod.version.c_str());
+        return QStringList(info.mod.version.c_str());
     }
   }
   if(role == mod_id_role)
-    return active_mods_[row].mod.id;
+    return mod_id;
   if(role == active_index_role)
-    return active_group_members_.at(active_mods_[row].group);
+  {
+    if(info.group < 0)
+      return -1;
+    return active_group_members_.at(info.group);
+  }
   if(role == mod_name_role)
-    return active_mods_[row].mod.name.c_str();
+    return info.mod.name.c_str();
   if(role == group_members_role)
   {
     QVariant var;
-    var.setValue<std::vector<int>>(groups_.at(active_mods_[row].group));
+    if(info.group < 0)
+      var.setValue<std::vector<int>>(std::vector<int>{});
+    else
+      var.setValue<std::vector<int>>(groups_.at(info.group));
     return var;
   }
   if(role == mod_group_role)
-    return active_mods_[row].group;
+    return info.group;
+  if(role == parent_mod_id_role)
+    return info.mod.parent_mod_id;
   if(role == deployer_ids_role)
   {
     QVariant var;
-    var.setValue<std::vector<int>>(active_mods_[row].deployer_ids);
+    var.setValue<std::vector<int>>(info.deployer_ids);
     return var;
   }
   if(role == statuses_role)
   {
     QVariant var;
-    var.setValue<std::vector<bool>>(active_mods_[row].deployer_statuses);
+    var.setValue<std::vector<bool>>(info.deployer_statuses);
     return var;
   }
   if(role == manual_tags_role)
   {
     QStringList tags;
-    for(const auto& tag : manual_tag_map_.at(active_mods_[row].mod.id))
+    for(const auto& tag : manual_tag_map_.at(mod_id))
       tags.append(tag.c_str());
     return tags;
   }
   if(role == auto_tags_role)
   {
     QStringList tags;
-    for(const auto& tag : auto_tag_map_.at(active_mods_[row].mod.id))
+    for(const auto& tag : auto_tag_map_.at(mod_id))
       tags.append(tag.c_str());
     return tags;
   }
   if(role == local_source_role)
-    return active_mods_.at(row).mod.local_source.c_str();
+    return info.mod.local_source.c_str();
   if(role == remote_source_role)
-    return active_mods_.at(row).mod.remote_source.c_str();
+    return info.mod.remote_source.c_str();
   if(role == has_update_role)
-    return modHasUpdate(row);
+    return modHasUpdate(node);
   if(role == mod_size_role)
   {
     QVariant var;
-    var.setValue<unsigned long>(active_mods_.at(row).mod.size_on_disk);
+    var.setValue<unsigned long>(info.mod.size_on_disk);
     return var;
   }
   if(role == mod_version_role)
-    return active_mods_[row].mod.version.c_str();
+    return info.mod.version.c_str();
   return QVariant();
 }
 
 QVariant ModListModel::data(int role, int row, int col) const
 {
-  return data(index(row, col), role);
+  if(row < 0 || row >= flat_nodes_.size())
+    return QVariant();
+  return data(indexForNode(flat_nodes_[row], col), role);
 }
 
 Qt::ItemFlags ModListModel::flags(const QModelIndex& index) const
@@ -187,10 +249,12 @@ Qt::ItemFlags ModListModel::flags(const QModelIndex& index) const
 
 void ModListModel::setModInfo(const std::vector<ModInfo>& mods)
 {
-  emit layoutAboutToBeChanged();
+  beginResetModel();
   mods_ = mods;
-  active_mods_.clear();
-  active_mods_.reserve(mods.size());
+  nodes_.clear();
+  roots_.clear();
+  flat_nodes_.clear();
+  id_to_node_.clear();
   groups_.clear();
   group_map_.clear();
   group_versions_.clear();
@@ -199,6 +263,8 @@ void ModListModel::setModInfo(const std::vector<ModInfo>& mods)
   manual_tag_map_.clear();
   auto_tag_map_.clear();
   mod_size_strings_.clear();
+
+  std::map<int, bool> is_visible;
   for(const auto& info : mods)
   {
     deployer_statuses_[info.mod.id] = info.deployer_statuses;
@@ -218,8 +284,7 @@ void ModListModel::setModInfo(const std::vector<ModInfo>& mods)
       if(info.is_active_group_member)
         active_group_members_[info.group] = groups_[info.group].size() - 1;
     }
-    if(info.is_active_group_member || info.group < 0)
-      active_mods_.push_back(info);
+    is_visible[info.mod.id] = info.is_active_group_member || info.group < 0;
 
     manual_tag_map_[info.mod.id] = info.manual_tags;
     auto_tag_map_[info.mod.id] = info.auto_tags;
@@ -246,7 +311,53 @@ void ModListModel::setModInfo(const std::vector<ModInfo>& mods)
     size_string += " " + units[exp];
     mod_size_strings_[info.mod.id] = size_string;
   }
-  emit layoutChanged();
+
+  for(const auto& info : mods)
+  {
+    if(!is_visible[info.mod.id])
+      continue;
+    id_to_node_[info.mod.id] = nodes_.size();
+    nodes_.push_back(Node(info));
+  }
+
+  auto creates_cycle = [this](int child_id, int parent_id)
+  {
+    std::unordered_set<int> visited;
+    int current = parent_id;
+    while(current != -1 && visited.insert(current).second)
+    {
+      if(current == child_id)
+        return true;
+      auto iter = id_to_node_.find(current);
+      if(iter == id_to_node_.end())
+        break;
+      current = nodes_[iter->second].info.mod.parent_mod_id;
+    }
+    return false;
+  };
+
+  for(int i = 0; i < nodes_.size(); i++)
+  {
+    const int mod_id = nodes_[i].info.mod.id;
+    const int parent_id = nodes_[i].info.mod.parent_mod_id;
+    const auto parent_iter = id_to_node_.find(parent_id);
+    if(parent_id != -1 && parent_iter != id_to_node_.end() &&
+       !creates_cycle(mod_id, parent_id))
+      nodes_[i].parent = parent_iter->second;
+    if(nodes_[i].parent >= 0)
+    {
+      auto& parent_node = nodes_[nodes_[i].parent];
+      nodes_[i].row = parent_node.children.size();
+      parent_node.children.push_back(i);
+    }
+    else
+    {
+      nodes_[i].row = roots_.size();
+      roots_.push_back(i);
+    }
+    flat_nodes_.push_back(i);
+  }
+  endResetModel();
 }
 
 const std::map<int, int>& ModListModel::getGroupMap() const
@@ -269,9 +380,11 @@ void ModListModel::setIsEditable(bool is_editable)
   is_editable_ = is_editable;
 }
 
-bool ModListModel::modHasUpdate(int row) const
+bool ModListModel::modHasUpdate(int node) const
 {
-  return active_mods_.at(row).mod.remote_update_time > active_mods_.at(row).mod.install_time &&
-         active_mods_.at(row).mod.remote_update_time >
-           active_mods_.at(row).mod.suppress_update_time;
+  if(node < 0 || node >= nodes_.size())
+    return false;
+  const auto& mod = nodes_[node].info.mod;
+  return mod.remote_update_time > mod.install_time &&
+         mod.remote_update_time > mod.suppress_update_time;
 }

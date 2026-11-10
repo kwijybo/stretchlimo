@@ -439,7 +439,7 @@
                  <number>1</number>
                 </property>
                 <item row="0" column="0">
-                 <widget class="ModListView" name="mod_list">
+                 <widget class="ModTreeView" name="mod_list">
                   <property name="acceptDrops">
                    <bool>true</bool>
                   </property>
@@ -1645,9 +1645,9 @@
  </widget>
  <customwidgets>
   <customwidget>
-   <class>ModListView</class>
-   <extends>QTableView</extends>
-   <header location="global">ui/modlistview.h</header>
+   <class>ModTreeView</class>
+   <extends>QTreeView</extends>
+   <header location="global">ui/modtreeview.h</header>
   </customwidget>
   <customwidget>
    <class>DeployerListView</class>

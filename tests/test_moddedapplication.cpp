@@ -190,6 +190,61 @@ TEST_CASE("Mods are split", "[app]")
   verifyDirsAreEqual(DATA_DIR / "staging", DATA_DIR / "target" / "split");
 }
 
+TEST_CASE("Split mods are grouped", "[app]")
+{
+  resetStagingDir();
+  ModdedApplication app(DATA_DIR / "staging", "test");
+  app.addDeployer(
+    { DeployerFactory::SIMPLEDEPLOYER, "depl0", DATA_DIR / "source" / "split" / "targets", Deployer::hard_link });
+  app.addDeployer({ DeployerFactory::CASEMATCHINGDEPLOYER,
+                    "depl1",
+                    DATA_DIR / "source" / "split" / "targets" / "a",
+                    Deployer::hard_link });
+  app.addDeployer({ DeployerFactory::SIMPLEDEPLOYER,
+                    "depl3",
+                    DATA_DIR / "source" / "split" / "targets" / "a" / "b",
+                    Deployer::hard_link });
+  app.addDeployer({ DeployerFactory::SIMPLEDEPLOYER,
+                    "depl2",
+                    DATA_DIR / "source" / "split" / "targets" / "d",
+                    Deployer::hard_link });
+  ImportModInfo info;
+  info.name = "mod 0";
+  info.version = "1.0";
+  info.installer = Installer::SIMPLEINSTALLER;
+  info.current_path = DATA_DIR / "source" / "split" / "mod";
+  info.deployers = { 0 };
+  info.installer_flags = INSTALLER_FLAGS;
+  info.root_level = 0;
+  app.installMod(info);
+
+  const auto mod_info = app.getModInfo();
+  REQUIRE(mod_info.size() > 1);
+  const auto root_iter = std::find_if(mod_info.begin(),
+                                      mod_info.end(),
+                                      [](const ModInfo& mod) { return mod.parent_mod_id == -1; });
+  REQUIRE(root_iter != mod_info.end());
+  const int root_id = root_iter->mod.id;
+  const auto grouped_mods = app.getGroupedMods(root_id);
+  REQUIRE(grouped_mods.size() == mod_info.size());
+  for(const auto& mod : mod_info)
+  {
+    REQUIRE(app.getModParent(mod.mod.id) != mod.mod.id);
+    REQUIRE(std::ranges::find(grouped_mods, mod.mod.id) != grouped_mods.end());
+  }
+
+  const int child_id = mod_info[1].mod.id;
+  app.setModStatus(0, child_id, false);
+  for(const auto& mod : app.getModInfo())
+  {
+    for(const bool status : mod.deployer_statuses)
+      REQUIRE_FALSE(status);
+  }
+
+  app.uninstallMods({ child_id });
+  REQUIRE(app.getModInfo().empty());
+}
+
 TEST_CASE("Mods are uninstalled", "[app]")
 {
   resetStagingDir();

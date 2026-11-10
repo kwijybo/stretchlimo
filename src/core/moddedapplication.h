@@ -342,6 +342,19 @@ public:
    */
   int getModGroup(int mod_id);
   /*!
+   * \brief Returns every mod which is grouped with the given mod. This includes the mod itself,
+   * all of its ancestors and all of their descendants.
+   * \param mod_id Target mod.
+   * \return Ids of all grouped mods.
+   */
+  std::vector<int> getGroupedMods(int mod_id) const;
+  /*!
+   * \brief Returns the id of the mod the given mod was split from.
+   * \param mod_id Target mod.
+   * \return The parent mod id, or -1 if the mod is not grouped.
+   */
+  int getModParent(int mod_id) const;
+  /*!
    * \brief Sorts the load order by grouping mods which contain conflicting files.
    * \param deployer Deployer for which the currently active load order is to be sorted.
    */

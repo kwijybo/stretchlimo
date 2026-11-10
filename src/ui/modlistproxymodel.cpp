@@ -59,8 +59,8 @@ void ModListProxyModel::removeFilter(FilterMode mode, bool invalidate_filter)
 
 bool ModListProxyModel::filterAcceptsRow(int source_row, const QModelIndex& source_parent) const
 {
-  bool show = true;
   const auto index = sourceModel()->index(source_row, 0, source_parent);
+  bool show = true;
   if(filter_string_targets_id_)
   {
     show *=
@@ -112,7 +112,16 @@ bool ModListProxyModel::filterAcceptsRow(int source_row, const QModelIndex& sour
     show *= index.data(ModListModel::has_update_role).toBool();
   if(filter_mode_ & filter_no_updates)
     show *= !index.data(ModListModel::has_update_role).toBool();
-  return show;
+  if(show)
+    return true;
+
+  const int num_children = sourceModel()->rowCount(index);
+  for(int child = 0; child < num_children; child++)
+  {
+    if(filterAcceptsRow(child, index))
+      return true;
+  }
+  return false;
 }
 
 void ModListProxyModel::clearFilter(bool invalidate_filter)
@@ -154,7 +163,14 @@ void ModListProxyModel::removeTagFilter(const QString& tag, bool invalidate_filt
 
 void ModListProxyModel::updateRowCountLabel()
 {
-  row_count_label_->setText("Mods displayed: " + QString::number(rowCount()));
+  std::function<int(const QModelIndex&)> count_rows = [this, &count_rows](const QModelIndex& parent)
+  {
+    int count = rowCount(parent);
+    for(int row = 0; row < count; row++)
+      count += count_rows(index(row, 0, parent));
+    return count;
+  };
+  row_count_label_->setText("Mods displayed: " + QString::number(count_rows(QModelIndex())));
 }
 
 bool ModListProxyModel::isEditable() const

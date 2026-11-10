@@ -119,8 +119,8 @@ void MainWindow::closeEvent(QCloseEvent* event)
   settings.setValue("ask_remove_backup_target", ask_remove_backup_target_);
   settings.setValue("ask_remove_tool", ask_remove_tool_);
   settings.setValue("mod_list_sort_column",
-                    ui->mod_list->horizontalHeader()->sortIndicatorSection());
-  settings.setValue("mod_list_sort_order", ui->mod_list->horizontalHeader()->sortIndicatorOrder());
+                    ui->mod_list->header()->sortIndicatorSection());
+  settings.setValue("mod_list_sort_order", ui->mod_list->header()->sortIndicatorOrder());
   ipc_server_->shutdown();
   event->accept();
 }
@@ -296,9 +296,9 @@ void MainWindow::setupConnections()
           this, &MainWindow::onActiveGroupMemberChanged);
   connect(mod_name_delegate_, &ModNameDelegate::modNameChanged,
           this, &MainWindow::onModNameChanged);
-  connect(ui->mod_list, &ModListView::modRemoved,
+  connect(ui->mod_list, &ModTreeView::modRemoved,
           this, &MainWindow::onModRemoved);
-  connect(ui->mod_list, &ModListView::modAdded,
+  connect(ui->mod_list, &ModTreeView::modAdded,
           this, &MainWindow::onModAdded);
   connect(this, &MainWindow::deployModsFor,
           app_manager_, &ApplicationManager::deployModsFor);
@@ -707,6 +707,7 @@ void MainWindow::setupDialogs()
 void MainWindow::updateModList(const std::vector<ModInfo>& mod_info)
 {
   mod_list_model_->setModInfo(mod_info);
+  ui->mod_list->expandAll();
   resizeModListColumns();
 }
 
@@ -1655,7 +1656,7 @@ void MainWindow::onGetDeployerNames(QStringList names, bool is_new)
 void MainWindow::onModListContextMenu(QPoint pos)
 {
   auto idx = mod_list_proxy_->mapToSource(ui->mod_list->indexAt(pos));
-  pos.setY(pos.y() + ui->mod_list->verticalHeader()->sizeHint().height() + 6);
+  pos.setY(pos.y() + 6);
 
   if(idx.row() < 0)
     return;
@@ -3315,9 +3316,18 @@ void MainWindow::on_actionSelect_All_triggered()
 {
   if(ui->app_tab_widget->currentIndex() == mods_tab_idx)
   {
-    for(int i = 0; i < mod_list_proxy_->rowCount(); i++)
-      ui->mod_list->selectionModel()->select(mod_list_proxy_->index(i, 0),
-                                             QItemSelectionModel::Select);
+    std::function<void(const QModelIndex&)> select_rows =
+      [this, &select_rows](const QModelIndex& parent)
+    {
+      const int rows = mod_list_proxy_->rowCount(parent);
+      for(int i = 0; i < rows; i++)
+      {
+        const auto index = mod_list_proxy_->index(i, 0, parent);
+        ui->mod_list->selectionModel()->select(index, QItemSelectionModel::Select);
+        select_rows(index);
+      }
+    };
+    select_rows(QModelIndex());
     ui->mod_list->update();
   }
 }

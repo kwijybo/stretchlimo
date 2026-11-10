@@ -11,11 +11,12 @@ Mod::Mod(int id,
          const std::time_t& suppress_time,
          long remote_mod_id,
          long remote_file_id,
-         ImportModInfo::RemoteType remote_type) :
+         ImportModInfo::RemoteType remote_type,
+         int parent_mod_id) :
   id(id), name(std::move(name)), version(std::move(version)), install_time(time),
   local_source(source_l), remote_source(source_r), remote_update_time(time_r), size_on_disk(size),
   suppress_update_time(suppress_time), remote_mod_id(remote_mod_id), remote_file_id(remote_file_id),
-  remote_type(remote_type)
+  remote_type(remote_type), parent_mod_id(parent_mod_id)
 {}
 
 Mod::Mod(const Mod& other)
@@ -32,6 +33,7 @@ Mod::Mod(const Mod& other)
   remote_mod_id = other.remote_mod_id;
   remote_file_id = other.remote_file_id;
   remote_type = other.remote_type;
+  parent_mod_id = other.parent_mod_id;
 }
 
 Mod::Mod(const Json::Value& json)
@@ -45,6 +47,9 @@ Mod::Mod(const Json::Value& json)
   remote_type = ImportModInfo::RemoteType::local;
   if(json.isMember("remote_type"))
     remote_type = static_cast<ImportModInfo::RemoteType>(json["remote_type"].asInt());
+  parent_mod_id = -1;
+  if(json.isMember("parent_mod_id"))
+    parent_mod_id = json["parent_mod_id"].asInt();
   id = json["id"].asInt();
   name = json["name"].asString();
   version = json["version"].asString();
@@ -71,6 +76,7 @@ Json::Value Mod::toJson() const
   json["remote_mod_id"] = remote_mod_id;
   json["remote_file_id"] = remote_file_id;
   json["remote_type"] = static_cast<int>(remote_type);
+  json["parent_mod_id"] = parent_mod_id;
   return json;
 }
 

@@ -307,6 +307,8 @@ set(PROJECT_SOURCES
         src/ui/modlistproxymodel.h
         src/ui/modlistview.cpp
         src/ui/modlistview.h
+        src/ui/modtreeview.cpp
+        src/ui/modtreeview.h
         src/ui/modnamedelegate.cpp
         src/ui/modnamedelegate.h
         src/ui/movemoddialog.cpp

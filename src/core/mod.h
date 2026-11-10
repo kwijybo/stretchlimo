@@ -40,6 +40,8 @@ struct Mod
   long remote_file_id = -1;
   /*! \brief Type of remote this mod was retreived from. */
   ImportModInfo::RemoteType remote_type = ImportModInfo::RemoteType::local;
+  /*! \brief Id of the mod this mod was split from. If == -1: Mod is not grouped. */
+  int parent_mod_id = -1;
 
   /*!
    * \brief Constructor. Simply initializes members.
@@ -56,6 +58,7 @@ struct Mod
    * \param remote_mod_id If this was retreived from a remote source: The mod id on the remote.
    * \param remote_file_id If this was retreived from a remote source: The file id on the remote.
    * \param remote_type Type of remote this mod was retreived from.
+   * \param parent_mod_id Id of the mod this mod was split from. If == -1: Mod is not grouped.
    */
   Mod(int id,
       const std::string& name,
@@ -68,7 +71,8 @@ struct Mod
       const std::time_t& suppress_time,
       long remote_mod_id,
       long remote_file_id,
-      ImportModInfo::RemoteType remote_type);
+      ImportModInfo::RemoteType remote_type,
+      int parent_mod_id = -1);
   /*!
    * \brief Copy constructor. Copies all members.
    * \param other Copy source
