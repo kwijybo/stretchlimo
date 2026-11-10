@@ -204,7 +204,9 @@ Adds user defined rules that can be toggled during mod installation. These rules
 Many mods and games allow tweaking some settings via config files (often ending in *.ini*). This feature will add a new tab that lists all such files and offers a button to open them in the default editor. Rules for detecting these files will be set by users, like those for auto tags.
 
 **NexusMods collections**
-Adds support for installing collections from NexusMods. This will fetch the collection's mod list through the NexusMods API, download all required mods, and automatically install them in the correct order. Optional mods will be selectable, so only the ones you actually want are installed.
+Adds support for installing collections from NexusMods. This will fetch the collection's mod list through the NexusMods API and automatically install all required mods in the correct order. Optional mods will be selectable, so only the ones you actually want are installed. Automatic downloads will only be possible for users with a premium account, since attempting to download automatically otherwise would violate the NexusMods terms of service.
+
+For users without a premium account, a semi-automated workflow will be used instead: going down the list of mods one by one, the user's default browser will be opened at the correct download page (with the mod manager parameter set to 1). Limo then waits for the user to click through and initiate the download, and continues from there once that mod is downloaded and installed, moving on to the next mod and repeating the process. There will also be a way to stop the installation and remember the progress so far, so it can be resumed later.
 
 ## Deployers for other games
 If a game requires more specialized actions, like the current *LOOT Deployer* for Skyrim, in order to be modded, a deployer can be added if there is demand for it.
