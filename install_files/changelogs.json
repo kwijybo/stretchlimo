@@ -2,6 +2,22 @@
   "versions":
   [
     {
+      "version" : "2.1.1",
+      "date" : 1794417125,
+      "title" : "Flatpak dependency update",
+      "changes" :
+      [
+        {
+          "type" : 1,
+          "short_description" : "Updated the Flatpak runtime to KDE Platform 5.15-25.08 and the SDK extensions to their 25.08 versions"
+        },
+        {
+          "type" : 1,
+          "short_description" : "Updated bundled build dependencies including Boost, cpr, libarchive, oneTBB, pugixml, spdlog and unrar"
+        }
+      ]
+    },
+    {
       "version" : "2.1.0",
       "date" : 1794291567,
       "title" : "Mod grouping",

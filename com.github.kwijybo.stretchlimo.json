@@ -1,16 +1,16 @@
 {
   "app-id": "com.github.kwijybo.stretchlimo",
   "runtime": "org.kde.Platform",
-  "runtime-version": "5.15-24.08",
+  "runtime-version": "5.15-25.08",
   "sdk": "org.kde.Sdk",
   "sdk-extensions" :
   [
     "org.freedesktop.Sdk.Extension.rust-stable",
-    "org.freedesktop.Sdk.Extension.llvm18"
+    "org.freedesktop.Sdk.Extension.llvm20"
   ],
   "build-options":
   {
-     "append-path": "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm18/bin",
+     "append-path": "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin",
         "env": {
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": "clang",
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS": "-C link-arg=-fuse-ld=/usr/lib/sdk/rust-stable/bin/mold",
@@ -61,7 +61,7 @@
         {
           "type": "git",
           "url": "https://github.com/libarchive/libarchive.git",
-          "tag": "v3.7.4"
+          "tag": "v3.8.11"
         }
       ],
       "cleanup":
@@ -86,7 +86,7 @@
         {
           "type": "git",
           "url": "https://github.com/open-source-parsers/jsoncpp.git",
-          "tag": "1.9.5"
+          "tag": "1.9.8"
         }
       ],
       "cleanup":
@@ -106,7 +106,7 @@
         {
           "type": "git",
           "url": "https://github.com/zeux/pugixml.git",
-          "tag": "v1.14"
+          "tag": "v1.16"
         }
       ],
       "cleanup":
@@ -128,7 +128,7 @@
         {
           "type": "git",
           "url": "https://github.com/libcpr/cpr.git",
-          "tag": "1.11.2"
+          "tag": "1.15.1"
         }
       ],
       "cleanup":
@@ -151,7 +151,7 @@
         {
           "type": "git",
           "url": "https://github.com/oneapi-src/oneTBB.git",
-          "tag": "v2021.13.0"
+          "tag": "v2023.2.0"
         }
       ],
       "cleanup":
@@ -172,8 +172,8 @@
       [
         {
           "type": "archive",
-          "url": "https://github.com/boostorg/boost/releases/download/boost-1.85.0/boost-1.85.0-cmake.tar.xz",
-          "sha256": "0a9cc56ceae46986f5f4d43fe0311d90cf6d2fa9028258a95cab49ffdacf92ad"
+          "url": "https://github.com/boostorg/boost/releases/download/boost-1.92.0/boost-1.92.0-cmake.tar.xz",
+          "sha256": "9bed76128d4e46755dbe818487788c6fceb6f72b378f4daa49b7e1e600d9088d"
         }
       ],
       "cleanup":
@@ -227,8 +227,8 @@
       [
         {
           "type": "archive",
-          "url": "https://github.com/loot/yaml-cpp/archive/0.8.0+merge-key-support.2.tar.gz",
-          "sha256": "e91779044cd4025ec10ed31986031031ef22ebce90a64cc8f85e7c7e95a1abc6"
+          "url": "https://github.com/loot/yaml-cpp/archive/0.8.0+merge-key-support.3.tar.gz",
+          "sha256": "e2067f1ab8f658aeb8a8795fd0e06a753b4150b9352cae047280e659078dd44f"
         }
       ],
       "cleanup":
@@ -250,7 +250,7 @@
         {
           "type": "git",
           "url": "https://github.com/gabime/spdlog.git",
-          "tag": "v1.15.1"
+          "tag": "v1.15.3"
         }
       ],
       "cleanup":
@@ -365,7 +365,7 @@
         {
           "type": "git",
           "url": "https://github.com/aawc/unrar.git",
-          "tag": "v7.0.9"
+          "tag": "v7.13.0"
         }
       ],
       "cleanup":

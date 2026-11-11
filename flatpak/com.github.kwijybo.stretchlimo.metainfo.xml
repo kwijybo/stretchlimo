@@ -41,6 +41,15 @@
 
 
   <releases>
+    <release version="2.1.1" date="2026-11-11">
+      <description>
+        <p>Flatpak dependency update</p>
+        <ul>
+          <li>Updated the Flatpak runtime to KDE Platform 5.15-25.08 and the SDK extensions to their 25.08 versions</li>
+          <li>Updated bundled build dependencies including Boost, cpr, libarchive, oneTBB, pugixml, spdlog and unrar</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.1.0" date="2026-11-10">
       <description>
         <p>Mod grouping</p>
