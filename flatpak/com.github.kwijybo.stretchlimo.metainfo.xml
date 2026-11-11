@@ -41,6 +41,15 @@
 
 
   <releases>
+    <release version="2.1.0" date="2026-11-10">
+      <description>
+        <p>Mod grouping</p>
+        <ul>
+          <li>Added mod grouping for mods split across deployer subdirectories</li>
+          <li>Grouped mods can now be enabled, disabled and removed together</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.0.0">
       <description>
         <p>First release of Stretch Limo</p>

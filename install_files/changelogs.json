@@ -2,6 +2,34 @@
   "versions":
   [
     {
+      "version" : "2.1.0",
+      "date" : 1794291567,
+      "title" : "Mod grouping",
+      "changes" :
+      [
+        {
+          "type" : 0,
+          "short_description" : "Added mod grouping for mods split across deployer subdirectories, displayed as a tree under the original mod"
+        },
+        {
+          "type" : 1,
+          "short_description" : "Grouped mods can now be enabled, disabled and removed together while keeping their individual deployer settings"
+        }
+      ]
+    },
+    {
+      "version" : "2.0.0",
+      "date" : 1793362070,
+      "title" : "First release of Stretch Limo",
+      "changes" :
+      [
+        {
+          "type" : 1,
+          "short_description" : "Updated references to SnazzyPanda and Limo to Kwijybo and Stretch Limo"
+        }
+      ]
+    },
+    {
       "version" : "1.3.0-sp",
       "date" : 1768753239,
       "title" : "Life Support - initial release",
