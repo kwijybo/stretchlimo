@@ -87,6 +87,7 @@ unrar
 
 # flatpak building
 fp-build
+.flatpak-builder
 
 # scripts used locally before pushing
 local_scripts
