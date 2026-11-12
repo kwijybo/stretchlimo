@@ -7,7 +7,7 @@
     <name>Kwijybo (original: Christian Münkel then SnazzyPanda)</name>
   </developer>
 
-  <name>Limo</name>
+  <name>Stretch Limo</name>
   <summary>Mod Manager</summary>
 
   <metadata_license>MIT</metadata_license>
@@ -15,7 +15,7 @@
 
   <description>
     <p>
-      Limo is a general-purpose mod manager for games and other applications.
+      Stretch Limo is a general-purpose mod manager for games and other applications.
       Built-in support for the Load Order Optimization Tool (LOOT) allows modding various Bethesda titles such as Skyrim or Fallout 4.
     </p>
     <p>Features:</p>
@@ -31,7 +31,7 @@
         <li>NexusMods API support</li>
         <li>Baldur's Gate 3 support</li>
     </ul>
-    <p>For a guide on how to set up Limo, refer to the GitHub wiki page.</p>
+    <p>For a guide on how to set up Stretch Limo, refer to the GitHub wiki page.</p>
   </description>
 
   <url type="homepage">https://github.com/kwijybo/stretchlimo</url>
@@ -59,7 +59,7 @@
         </ul>
       </description>
     </release>
-    <release version="2.0.0">
+    <release version="2.0.0" date="2026-10-30">
       <description>
         <p>First release of Stretch Limo</p>
         <ul>

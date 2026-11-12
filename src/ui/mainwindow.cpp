@@ -88,7 +88,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
   setupIcons();
   setupIpcServer();
   addAction(ui->actionSelect_All);
-  setWindowTitle("Limo");
+  setWindowTitle("Stretch Limo");
   Log::info("Startup complete");
 }
 
@@ -1480,7 +1480,7 @@ void MainWindow::onGetModInfo(std::vector<ModInfo> mod_info)
 
 void MainWindow::onGetDeployerInfo(DeployerInfo depl_info)
 {
-  setWindowTitle(ui->app_selection_box->currentText() + " - Limo");
+  setWindowTitle(ui->app_selection_box->currentText() + " - Stretch Limo");
   ui->actionremove_from_deployer->setVisible(!depl_info.is_autonomous);
   ui->actionget_file_conflicts->setVisible(depl_info.supports_file_conflicts);
   ui->actionget_mod_conflicts->setVisible(depl_info.supports_mod_conflicts);

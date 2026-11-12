@@ -366,11 +366,11 @@ install(PROGRAMS ${CMAKE_BINARY_DIR}/limo
     DESTINATION bin RENAME limo)
 
 if(IS_FLATPAK)
-    install(FILES flatpak/com.github.snazzypanda.limo.png
+    install(FILES flatpak/com.github.kwijybo.stretchlimo.png
             DESTINATION /app/share/icons/hicolor/512x512/apps)
-#    install(FILES flatpak/com.github.snazzypanda.limo.metainfo.xml
-#            DESTINATION /app/share/metainfo)
-    install(FILES flatpak/com.github.snazzypanda.limo.desktop
+    install(FILES flatpak/com.github.kwijybo.stretchlimo.metainfo.xml
+            DESTINATION /app/share/metainfo)
+    install(FILES flatpak/com.github.kwijybo.stretchlimo.desktop
             DESTINATION /app/share/applications)
     install(DIRECTORY steam_app_configs
             DESTINATION /app/share/limo)

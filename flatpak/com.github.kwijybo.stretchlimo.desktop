@@ -1,8 +1,8 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Comment=Mod manager with LOOT integration
-Name=Limo (SP)
+Comment=Stretch Limo mod manager with LOOT integration
+Name=Stretch Limo
 Categories=Utility;FileTools;
 Icon=com.github.kwijybo.stretchlimo
 MimeType=x-scheme-handler/nxm;
