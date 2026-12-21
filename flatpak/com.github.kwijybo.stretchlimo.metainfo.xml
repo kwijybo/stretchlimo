@@ -41,6 +41,16 @@
 
 
   <releases>
+    <release version="2.1.2" date="2026-12-21">
+      <description>
+        <p>Flatpak dependency update</p>
+        <ul>
+          <li>Updated libloot to 0.29.8 and vendored its Cargo dependencies for offline Flatpak builds</li>
+          <li>Removed obsolete Boost, cbindgen, fmt, oneTBB, spdlog and yaml-cpp build modules that libloot no longer requires</li>
+          <li>Rebuilt against KDE Platform 5.15-25.08 and the 25.08 SDK extensions</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.1.1" date="2026-11-11">
       <description>
         <p>Flatpak dependency update</p>

@@ -2,6 +2,26 @@
   "versions":
   [
     {
+      "version" : "2.1.2",
+      "date" : 1797876900,
+      "title" : "Flatpak dependency update",
+      "changes" :
+      [
+        {
+          "type" : 1,
+          "short_description" : "Updated libloot to 0.29.8 and vendored its Cargo dependencies for offline Flatpak builds"
+        },
+        {
+          "type" : 1,
+          "short_description" : "Removed obsolete Boost, cbindgen, fmt, oneTBB, spdlog and yaml-cpp build modules that libloot no longer requires"
+        },
+        {
+          "type" : 1,
+          "short_description" : "Rebuilt against KDE Platform 5.15-25.08 and the 25.08 SDK extensions"
+        }
+      ]
+    },
+    {
       "version" : "2.1.1",
       "date" : 1794417125,
       "title" : "Flatpak dependency update",
