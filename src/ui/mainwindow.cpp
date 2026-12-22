@@ -24,6 +24,8 @@
 #include "versionboxdelegate.h"
 #include <QCheckBox>
 #include <QDesktopServices>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QMetaType>
 #include <QPainter>
@@ -824,6 +826,7 @@ void MainWindow::setupButtons()
   ui->reset_filter_button->setHidden(true);
 
   ui->export_app_config_button->setIcon(QIcon::fromTheme("document-export"));
+  ui->add_mod_button->setIcon(QIcon::fromTheme("list-add"));
 }
 
 void MainWindow::showEditDeployerDialog(int deployer)
@@ -1162,6 +1165,7 @@ void MainWindow::enableModifyApps(bool enabled)
   ui->edit_app_button->setEnabled(enabled);
   ui->check_mod_updates_button->setEnabled(enabled);
   ui->settings_button->setEnabled(enabled);
+  ui->add_mod_button->setEnabled(enabled);
 }
 
 void MainWindow::enableModifyDeployers(bool enabled)
@@ -1262,6 +1266,7 @@ void MainWindow::initUiWithoutApps(bool has_apps)
   // buttons
   ui->check_mod_updates_button->setEnabled(has_apps);
   ui->edit_app_button->setEnabled(has_apps);
+  ui->add_mod_button->setEnabled(has_apps);
   ui->filters_button->setEnabled(has_apps);
   ui->deployer_tool_button->setEnabled(has_apps);
   ui->profile_tool_button->setEnabled(has_apps);
@@ -3006,6 +3011,51 @@ void MainWindow::onBusyDialogAborted()
 void MainWindow::onAddProfileDialogFinished(int return_code)
 {
   setBusyStatus(false);
+}
+
+void MainWindow::on_add_mod_button_clicked()
+{
+  QString input;
+  nexus::DownloadLink download_link;
+  bool valid = false;
+  while(!valid)
+  {
+    bool ok = false;
+    input = QInputDialog::getText(this,
+                                  "Add Mod",
+                                  "Enter a NexusMods nxm:// link or mod page URL:",
+                                  QLineEdit::Normal,
+                                  input,
+                                  &ok);
+    if(!ok)
+      return;
+    auto parsed = nexus::Api::parseDownloadLink(input.trimmed().toStdString());
+    if(parsed)
+    {
+      download_link = *parsed;
+      valid = true;
+    }
+    else
+    {
+      onReceiveError("Invalid Link",
+                     "Enter a valid NexusMods nxm:// link or mod page URL containing a file id.");
+    }
+  }
+
+  ImportModInfo info;
+  info.app_id = currentApp();
+  info.action_type = ImportModInfo::download;
+  if(!download_link.nxm_url.empty())
+    info.remote_request_url = download_link.nxm_url;
+  else
+  {
+    info.remote_source = download_link.mod_url;
+    info.remote_file_id = download_link.file_id;
+  }
+  Log::debug("Queued download request for \"" + input.trimmed().toStdString() + "\".");
+  mod_import_queue_.push(info);
+  if(mod_import_queue_.size() == 1)
+    importMod();
 }
 
 void MainWindow::on_filters_button_clicked()

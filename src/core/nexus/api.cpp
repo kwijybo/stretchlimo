@@ -312,7 +312,7 @@ std::optional<std::pair<std::string, bool>> Api::validateKey(const std::string& 
 
 std::string Api::getNexusPageUrl(const std::string& nxm_url)
 {
-  std::regex nxm_regex(R"(nxm:\/\/(.*)\/mods\/(\d+)\/files\/\d+\?.*)");
+  std::regex nxm_regex(R"(nxm:\/\/([^/]+)\/mods\/(\d+)\/files\/\d+\?.*)");
   std::smatch match;
   if(!std::regex_match(nxm_url, match, nxm_regex))
     throw std::runtime_error("Invalid nxm url: \"" + nxm_url + "\".");
@@ -335,29 +335,38 @@ std::optional<std::pair<std::string, int>> Api::extractDomainAndModId(const std:
 
 bool Api::initModInfo(ImportModInfo& info)
 {
-  std::vector<File> files;
   auto match = nxmUrlIsValid(info.remote_request_url);
-  if(!match)
+  if(!match && (!modUrlIsValid(info.remote_source) || info.remote_file_id < 0))
     return false;
 
-  if(modUrlIsValid(info.remote_source))
-    files = getModFiles(info.remote_source);
+  if(!modUrlIsValid(info.remote_source))
+    info.remote_source = getNexusPageUrl(info.remote_request_url);
+  std::vector<File> files = getModFiles(info.remote_source);
+
+  long file_id = -1;
+  long mod_id = -1;
+  if(match)
+  {
+    const std::string file_id_str = (*match)[3];
+    if(file_id_str.find_first_not_of("0123456789") != std::string::npos)
+      return false;
+
+    const std::string mod_id_str = (*match)[2];
+    if(mod_id_str.find_first_not_of("0123456789") != std::string::npos)
+      return false;
+
+    file_id = std::stol(file_id_str);
+    mod_id = std::stol(mod_id_str);
+  }
   else
   {
-    info.remote_source = getNexusPageUrl(info.remote_request_url);
-    files = getModFiles(info.remote_source);
+    auto domain_and_mod = extractDomainAndModId(info.remote_source);
+    if(!domain_and_mod)
+      return false;
+    mod_id = domain_and_mod->second;
+    file_id = info.remote_file_id;
   }
 
-  const std::string file_id_str = (*match)[3];
-  if(file_id_str.find_first_not_of("0123456789") != std::string::npos)
-    return false;
-
-  const std::string mod_id_str = (*match)[2];
-  if(mod_id_str.find_first_not_of("0123456789") != std::string::npos)
-    return false;
-
-  long file_id = std::stol(file_id_str);
-  long mod_id = std::stol(mod_id_str);
   auto iter = str::find_if(files, [file_id](File& f){return f.file_id == file_id;});
   if(iter == files.end())
     return false;
@@ -374,10 +383,48 @@ bool Api::initModInfo(ImportModInfo& info)
 std::optional<std::smatch> Api::nxmUrlIsValid(const std::string& nxm_url)
 {
   const std::regex regex(
-    R"(nxm:\/\/(.+)\/mods\/(\d+)\/files\/(\d+)\?key=(.+)&expires=(\d+)&user_id=(\d+))");
+    R"(nxm:\/\/([^/]+)\/mods\/(\d+)\/files\/(\d+)\?key=([^&]+)&expires=(\d+)&user_id=(\d+)(?:&.*)?)");
   std::smatch match;
   std::regex_match(nxm_url, match, regex);
   if(match.empty())
     return {};
   return match;
+}
+
+std::optional<DownloadLink> Api::parseDownloadLink(const std::string& link)
+{
+  if(nxmUrlIsValid(link))
+  {
+    DownloadLink download_link;
+    download_link.nxm_url = link;
+    return download_link;
+  }
+
+  if(!modUrlIsValid(link))
+    return {};
+
+  auto domain_and_mod = extractDomainAndModId(link);
+  if(!domain_and_mod)
+    return {};
+
+  const std::regex file_id_regex(R"([?&]file_id=(\d+))");
+  std::smatch match;
+  if(!std::regex_search(link, match, file_id_regex))
+    return {};
+
+  long file_id = -1;
+  try
+  {
+    file_id = std::stol(match[1].str());
+  }
+  catch(const std::out_of_range&)
+  {
+    return {};
+  }
+
+  DownloadLink download_link;
+  download_link.mod_url = std::format(
+    "https://www.nexusmods.com/{}/mods/{}", domain_and_mod->first, domain_and_mod->second);
+  download_link.file_id = file_id;
+  return download_link;
 }

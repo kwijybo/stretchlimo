@@ -10,6 +10,7 @@ set(TEST_SOURCES
         test_installer.cpp
         test_lootdeployer.cpp
         test_moddedapplication.cpp
+        test_nexusapi.cpp
         test_openmwdeployer.cpp
         test_reversedeployer.cpp
         test_tagconditionnode.cpp

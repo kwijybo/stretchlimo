@@ -1366,6 +1366,16 @@
             </property>
            </widget>
           </item>
+          <item row="0" column="10">
+           <widget class="QPushButton" name="add_mod_button">
+            <property name="toolTip">
+             <string>Add a mod from a NexusMods nxm:// or mod page link</string>
+            </property>
+            <property name="text">
+             <string>Add</string>
+            </property>
+           </widget>
+          </item>
           <item row="0" column="11">
            <widget class="QPushButton" name="filters_button">
             <property name="toolTip">

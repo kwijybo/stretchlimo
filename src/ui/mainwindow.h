@@ -881,6 +881,10 @@ private slots:
    * \param return_code Indicates whether the dialog was completed successfully.
    */
   void onAddProfileDialogFinished(int return_code);
+  /*!
+   * \brief Shows a dialog asking for a NexusMods link and begins downloading the linked mod.
+   */
+  void on_add_mod_button_clicked();
   /*! \brief Toggles visibility of the filters widget. */
   void on_filters_button_clicked();
   /*!

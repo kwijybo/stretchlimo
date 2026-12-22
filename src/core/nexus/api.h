@@ -9,6 +9,7 @@
 #include "mod.h"
 #include "../importmodinfo.h"
 #include <cpr/cpr.h>
+#include <optional>
 #include <string>
 #include <regex>
 
@@ -18,6 +19,19 @@
  */
 namespace nexus
 {
+/*!
+ * \brief Contains the result of parsing a NexusMods download link.
+ */
+struct DownloadLink
+{
+  /*! \brief The nxm URL. Only set if the source link was an nxm:// URL. */
+  std::string nxm_url = "";
+  /*! \brief The mod page URL. Only set if the source link was a NexusMods mod page URL. */
+  std::string mod_url = "";
+  /*! \brief The file id. Only set if the source link was a NexusMods mod page URL. */
+  long file_id = -1;
+};
+
 /*!
  * \brief Contains all data for a mod available through the NexusMods api.
  */
@@ -162,6 +176,15 @@ public:
    * URL. If the URL is invalid: An empty optional.
    */
   static std::optional<std::smatch> nxmUrlIsValid(const std::string& nxm_url);
+  /*!
+   * \brief Parses a NexusMods download link.
+   *
+   * Accepts both nxm:// links and NexusMods mod page URLs containing a file_id query parameter.
+   *
+   * \param link Link to parse.
+   * \return The parsed link. If the link is invalid: An empty optional.
+   */
+  static std::optional<DownloadLink> parseDownloadLink(const std::string& link);
 
 private:
   /*! \brief The API key used for all operations. */
