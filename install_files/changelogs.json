@@ -2,6 +2,30 @@
   "versions":
   [
     {
+      "version" : "2.2.0",
+      "date" : 1797952312,
+      "title" : "Add mods from links and download queue",
+      "changes" :
+      [
+        {
+          "type" : 0,
+          "short_description" : "Added an Add button for downloading mods from NexusMods nxm:// links and mod page URLs with a file id"
+        },
+        {
+          "type" : 0,
+          "short_description" : "Added a Downloads tab to the bottom pane showing active and queued downloads"
+        },
+        {
+          "type" : 1,
+          "short_description" : "Kept the Add button enabled while downloads and mod imports are in progress"
+        },
+        {
+          "type" : 2,
+          "short_description" : "Fixed NexusMods download handling for nxm links with trailing query parameters and for downloads without an nxm request URL"
+        }
+      ]
+    },
+    {
       "version" : "2.1.2",
       "date" : 1797876900,
       "title" : "Flatpak dependency update",
