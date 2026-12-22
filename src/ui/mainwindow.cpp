@@ -37,6 +37,8 @@
 #include <QtConcurrent/QtConcurrent>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <json/json.h>
 #include <ranges>
 #include <regex>
 
@@ -120,6 +122,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
   app_manager_->moveToThread(worker_thread_);
   worker_thread_->start();
   loadSettings();
+  loadDownloadQueue();
   setTabWidgetStyleSheet();
   setupIcons();
   setupIpcServer();
@@ -157,6 +160,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
   settings.setValue("mod_list_sort_column",
                     ui->mod_list->header()->sortIndicatorSection());
   settings.setValue("mod_list_sort_order", ui->mod_list->header()->sortIndicatorOrder());
+  saveDownloadQueue();
   ipc_server_->shutdown();
   event->accept();
 }
@@ -176,6 +180,7 @@ void MainWindow::setCmdArgument(std::string argument)
     info.action_type = ImportModInfo::download;
     info.remote_request_url = argument;
     mod_import_queue_.push(info);
+    saveDownloadQueue();
     updateDownloadQueue();
     ui->log_container->setVisible(true);
     ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
@@ -902,6 +907,7 @@ void MainWindow::importMod()
     if(!initNexusApiKey())
     {
       mod_import_queue_.pop();
+      saveDownloadQueue();
       setBusyStatus(false);
       updateDownloadQueue();
       if(!mod_import_queue_.empty())
@@ -965,6 +971,111 @@ void MainWindow::updateDownloadQueue()
     item->setToolTip(name);
     ui->download_queue_list->addItem(item);
     first_download = false;
+  }
+}
+
+std::filesystem::path MainWindow::downloadQueuePath()
+{
+  QString config_dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+  if(config_dir.isEmpty())
+    config_dir = QCoreApplication::applicationDirPath();
+  return std::filesystem::path(config_dir.toStdString()) / "download_queue.json";
+}
+
+void MainWindow::loadDownloadQueue()
+{
+  const auto queue_path = downloadQueuePath();
+  std::error_code error;
+  if(!std::filesystem::exists(queue_path, error) || error)
+    return;
+  try
+  {
+    std::ifstream file(queue_path, std::ios::binary);
+    if(!file.is_open())
+      return;
+    Json::Value root;
+    file >> root;
+    file.close();
+    Json::Value items;
+    if(root.isArray())
+      items = root;
+    else if(root.isObject() && root.isMember("items"))
+      items = root["items"];
+    if(!items.isArray())
+    {
+      Log::warning("Download queue file \"" + queue_path.string() + "\" is invalid.");
+      return;
+    }
+    std::vector<ImportModInfo> restored;
+    restored.reserve(items.size());
+    for(const auto& item : items)
+    {
+      if(item.isObject())
+        restored.emplace_back(item);
+    }
+    if(restored.empty())
+      return;
+    for(const auto& info : restored)
+      mod_import_queue_.push(info);
+    const std::string queue_label =
+      restored.size() == 1 ? "queued mod import action" : "queued mod import actions";
+    Log::info(std::format("Restored {} {} from disk.", restored.size(), queue_label));
+    updateDownloadQueue();
+    const bool has_downloads = std::any_of(restored.begin(),
+                                           restored.end(),
+                                           [](const ImportModInfo& info)
+                                           {
+                                             return info.action_type == ImportModInfo::download;
+                                           });
+    if(has_downloads)
+    {
+      ui->log_container->setVisible(true);
+      ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
+    }
+  }
+  catch(const std::exception& caught_error)
+  {
+    Log::error("Failed to restore download queue: " + std::string(caught_error.what()));
+  }
+}
+
+void MainWindow::saveDownloadQueue() const
+{
+  try
+  {
+    const auto queue_path = downloadQueuePath();
+    if(!queue_path.parent_path().empty())
+      std::filesystem::create_directories(queue_path.parent_path());
+    Json::Value items(Json::arrayValue);
+    auto queue = mod_import_queue_;
+    while(!queue.empty())
+    {
+      items.append(queue.top().toJson());
+      queue.pop();
+    }
+    Json::Value root(Json::objectValue);
+    root["items"] = items;
+    const auto tmp_path = queue_path.string() + ".tmp";
+    std::ofstream file(tmp_path, std::ios::binary | std::ios::trunc);
+    if(!file.is_open())
+    {
+      Log::error("Failed to save download queue to \"" + tmp_path + "\".");
+      return;
+    }
+    file << root;
+    file.close();
+    if(!file)
+    {
+      Log::error("Failed to save download queue to \"" + tmp_path + "\".");
+      std::error_code remove_error;
+      std::filesystem::remove(tmp_path, remove_error);
+      return;
+    }
+    std::filesystem::rename(tmp_path, queue_path);
+  }
+  catch(const std::exception& caught_error)
+  {
+    Log::error("Failed to save download queue: " + std::string(caught_error.what()));
   }
 }
 
@@ -1524,6 +1635,7 @@ void MainWindow::onModAdded(QList<QUrl> paths)
     info.target_path /= temp_dir_.toStdString();
     mod_import_queue_.push(info);
   }
+  saveDownloadQueue();
   if(was_empty)
     importMod();
 }
@@ -1550,10 +1662,14 @@ void MainWindow::onGetModInfo(std::vector<ModInfo> mod_info)
   if(!is_initialized_ && !mod_import_queue_.empty())
   {
     ImportModInfo info = mod_import_queue_.top();
-    mod_import_queue_.pop();
-    info.app_id = currentApp();
-    info.queue_time = std::chrono::high_resolution_clock::now();
-    mod_import_queue_.push(info);
+    if(info.app_id < 0)
+    {
+      mod_import_queue_.pop();
+      info.app_id = currentApp();
+      info.queue_time = std::chrono::high_resolution_clock::now();
+      mod_import_queue_.push(info);
+      saveDownloadQueue();
+    }
     importMod();
   }
   is_initialized_ = true;
@@ -2112,6 +2228,7 @@ void MainWindow::onAddModAborted(QString temp_dir)
     if(answer == QMessageBox::Yes)
     {
       mod_import_queue_ = std::priority_queue<ImportModInfo>();
+      saveDownloadQueue();
       updateDownloadQueue();
     }
     else
@@ -2147,6 +2264,7 @@ void MainWindow::onExtractionComplete(ImportModInfo info)
 {
   setBusyStatus(false);
   mod_import_queue_.pop();
+  saveDownloadQueue();
   updateDownloadQueue();
   if(!info.last_action_was_successful)
   {
@@ -3195,6 +3313,7 @@ void MainWindow::on_add_mod_button_clicked()
   }
   Log::debug("Queued download request for \"" + input.trimmed().toStdString() + "\".");
   mod_import_queue_.push(info);
+  saveDownloadQueue();
   updateDownloadQueue();
   ui->log_container->setVisible(true);
   ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
@@ -3418,6 +3537,7 @@ void MainWindow::onReceiveIpcMessage(QString message)
     info.action_type = ImportModInfo::download;
     info.remote_request_url = message.toStdString();
     mod_import_queue_.push(info);
+    saveDownloadQueue();
     updateDownloadQueue();
     ui->log_container->setVisible(true);
     ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
@@ -3436,6 +3556,7 @@ void MainWindow::onDownloadComplete(ImportModInfo info)
   info.target_path = ui->info_sdir_label->text().toStdString();
   info.target_path /= temp_dir_.toStdString();
   mod_import_queue_.push(info);
+  saveDownloadQueue();
   updateDownloadQueue();
   importMod();
 }
@@ -3454,6 +3575,7 @@ void MainWindow::onModDownloadRequested(int app_id,
   info.target_group_id = mod_id;
   info.version_overwrite = version.toStdString();
   mod_import_queue_.push(info);
+  saveDownloadQueue();
   updateDownloadQueue();
   ui->log_container->setVisible(true);
   ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
@@ -3465,6 +3587,7 @@ void MainWindow::onDownloadFailed()
 {
   onCompletedOperations("Download failed");
   mod_import_queue_.pop();
+  saveDownloadQueue();
   updateDownloadQueue();
   if(!mod_import_queue_.empty())
     importMod();
@@ -3500,6 +3623,7 @@ void MainWindow::on_actionReinstall_From_Local_triggered()
   info.name_overwrite = name;
   info.version_overwrite = version;
   mod_import_queue_.push(info);
+  saveDownloadQueue();
   if(mod_import_queue_.size() == 1)
     importMod();
 }

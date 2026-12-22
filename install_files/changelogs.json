@@ -2,6 +2,22 @@
   "versions":
   [
     {
+      "version" : "2.2.1",
+      "date" : 1797963148,
+      "title" : "Resumable downloads and persistent queue",
+      "changes" :
+      [
+        {
+          "type" : 0,
+          "short_description" : "Interrupted downloads now resume from where they stopped instead of starting over"
+        },
+        {
+          "type" : 0,
+          "short_description" : "The download queue is saved to disk and restored after a crash or restart"
+        }
+      ]
+    },
+    {
       "version" : "2.2.0",
       "date" : 1797952312,
       "title" : "Add mods from links and download queue",

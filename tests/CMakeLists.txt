@@ -7,6 +7,7 @@ set(TEST_SOURCES
         test_cryptography.cpp
         test_deployer.cpp
         test_fomodinstaller.cpp
+        test_importmodinfo.cpp
         test_installer.cpp
         test_lootdeployer.cpp
         test_moddedapplication.cpp

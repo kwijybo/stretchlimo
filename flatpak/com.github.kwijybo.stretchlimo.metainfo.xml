@@ -41,6 +41,15 @@
 
 
   <releases>
+    <release version="2.2.1" date="2026-12-22">
+      <description>
+        <p>Resumable downloads and persistent queue</p>
+        <ul>
+          <li>Interrupted downloads now resume from where they stopped instead of starting over</li>
+          <li>The download queue is saved to disk and restored after a crash or restart</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.2.0" date="2026-12-22">
       <description>
         <p>Add mods from links and download queue</p>

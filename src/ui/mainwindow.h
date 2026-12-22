@@ -380,6 +380,12 @@ private:
   void importMod();
   /*! \brief Updates the download queue tab with the current contents of mod_import_queue_. */
   void updateDownloadQueue();
+  /*! \brief Restores queued mod import actions from disk. */
+  void loadDownloadQueue();
+  /*! \brief Persists queued mod import actions to disk. */
+  void saveDownloadQueue() const;
+  /*! \brief Returns the path of the persisted download queue file. */
+  static std::filesystem::path downloadQueuePath();
   /*!
    * \brief Sets the visibility status of the progress bar and disabled various UI elements while
    * the \ref ApplicationManager is busy.

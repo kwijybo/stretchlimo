@@ -7,7 +7,9 @@
 
 #include <chrono>
 #include <filesystem>
+#include <json/json.h>
 #include <string>
+#include <vector>
 
 
 /*!
@@ -38,9 +40,9 @@ struct ImportModInfo
   };
 
   /*! \brief Target ModdedApplication */
-  int app_id;
+  int app_id = -1;
   /*! \brief ActionType of action to be performed. */
-  ActionType action_type;
+  ActionType action_type = install;
   /*! \brief Path to the local file used for extraction or empty if type == download. */
   std::filesystem::path local_source;
   /*! \brief Type of remote this mod was retreived from. */
@@ -96,6 +98,19 @@ struct ImportModInfo
   std::string name;
   /*! \brief Version of the new mod. */
   std::string version;
+
+  /*! \brief Creates an empty ImportModInfo object. */
+  ImportModInfo() = default;
+  /*!
+   * \brief Initializes all members from a JSON object.
+   * \param json The source for member values.
+   */
+  ImportModInfo(const Json::Value& json);
+  /*!
+   * \brief Serializes this struct to a JSON object.
+   * \return The JSON object.
+   */
+  Json::Value toJson() const;
 
   /*!
    * \brief Compares with another ImportModInfo object by their action_type.

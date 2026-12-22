@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Limo VERSION 2.2.0 LANGUAGES CXX)
+project(Limo VERSION 2.2.1 LANGUAGES CXX)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
@@ -128,6 +128,7 @@ set(CORE_SOURCES
         src/core/fomod/plugindependency.h
         src/core/fomod/plugingroup.h
         src/core/fomod/plugintype.h
+        src/core/importmodinfo.cpp
         src/core/importmodinfo.h
         src/core/installer.cpp
         src/core/installer.h

@@ -7,8 +7,13 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QUrl>
+#include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <regex>
+#include <thread>
 
 namespace sfs = std::filesystem;
 namespace pu = path_utils;
@@ -42,26 +47,172 @@ bool performDownload(ImportModInfo& info, ApplicationManager* app_mgr)
   }
   file_name = file_name_str;
 
-  std::ofstream fstream(download_path / file_name, std::ios::binary);
-  if(!fstream.is_open())
-    throw std::runtime_error("Failed to write to disk.");
-  bool message_sent = false;
-  std::chrono::steady_clock::time_point last_progress_emit{};
-  cpr::Response response = cpr::Download(
-    fstream,
-    cpr::Url(info.remote_download_url),
-    cpr::ProgressCallback(
-      [app_mgr, &message_sent, &file_name, &last_progress_emit](auto download_total,
-                                                                auto download_now,
-                                                                auto upload_total,
-                                                                auto upload_now,
-                                                                intptr_t user_data)
+  const sfs::path final_path = download_path / file_name;
+  const sfs::path part_path = download_path / (file_name.string() + ".part");
+
+  auto parse_int64 = [](std::string_view text, std::int64_t& value) -> bool
+  {
+    if(text.empty())
+      return false;
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto [ptr, error] = std::from_chars(begin, end, value);
+    return error == std::errc() && ptr == end;
+  };
+
+  constexpr int max_transient_retries = 3;
+  int transient_retries = 0;
+  int range_restarts = 0;
+  while(true)
+  {
+    std::uintmax_t resume_offset = 0;
+    std::error_code size_error;
+    if(sfs::exists(part_path, size_error) && !size_error)
+    {
+      resume_offset = sfs::file_size(part_path, size_error);
+      if(size_error)
+        resume_offset = 0;
+    }
+    if(resume_offset > 0)
+    {
+      app_mgr->sendLogMessage(
+        Log::LOG_INFO,
+        std::format("Resuming \"{}\" from byte {}...", file_name.string(), resume_offset));
+    }
+
+    std::ofstream fstream;
+    bool file_opened = false;
+    bool file_error = false;
+    bool write_error = false;
+    bool restart_required = false;
+    bool message_sent = false;
+    int current_status = 0;
+    std::int64_t progress_offset = static_cast<std::int64_t>(resume_offset);
+    std::int64_t content_range_start = -1;
+    std::int64_t content_range_total = -1;
+    std::chrono::steady_clock::time_point last_progress_emit{};
+
+    cpr::Session session;
+    session.SetUrl(cpr::Url(info.remote_download_url));
+    if(resume_offset > 0)
+      session.SetRange(cpr::Range(static_cast<std::int64_t>(resume_offset)));
+    session.SetHeaderCallback(cpr::HeaderCallback(
+      [&](std::string_view header, intptr_t) -> bool
       {
-        if(!message_sent && download_total > 0)
+        while(!header.empty() && (header.back() == '\r' || header.back() == '\n'))
+          header.remove_suffix(1);
+        if(header.starts_with("HTTP/"))
+        {
+          current_status = 0;
+          content_range_start = -1;
+          content_range_total = -1;
+          const auto space = header.find(' ');
+          if(space != std::string_view::npos)
+          {
+            auto code = header.substr(space + 1);
+            while(!code.empty() &&
+                  !std::isdigit(static_cast<unsigned char>(code.front())))
+              code.remove_prefix(1);
+            const auto digits_end = code.find_first_not_of("0123456789");
+            std::int64_t status = 0;
+            if(parse_int64(code.substr(0, digits_end), status))
+              current_status = static_cast<int>(status);
+          }
+          return true;
+        }
+        if(header.empty())
+        {
+          if(current_status == 200)
+          {
+            progress_offset = 0;
+            if(resume_offset > 0)
+            {
+              restart_required = true;
+              return false;
+            }
+            fstream.open(part_path, std::ios::binary | std::ios::trunc);
+            if(!fstream.is_open())
+            {
+              file_error = true;
+              return false;
+            }
+            file_opened = true;
+          }
+          else if(current_status == 206)
+          {
+            if(content_range_start != static_cast<std::int64_t>(resume_offset))
+            {
+              restart_required = true;
+              return false;
+            }
+            progress_offset = content_range_start;
+            const auto mode =
+              std::ios::binary | (resume_offset > 0 ? std::ios::app : std::ios::trunc);
+            fstream.open(part_path, mode);
+            if(!fstream.is_open())
+            {
+              file_error = true;
+              return false;
+            }
+            file_opened = true;
+          }
+          return true;
+        }
+        const auto colon = header.find(':');
+        if(colon == std::string_view::npos)
+          return true;
+        std::string key(header.substr(0, colon));
+        std::transform(key.begin(),
+                       key.end(),
+                       key.begin(),
+                       [](unsigned char c) { return std::tolower(c); });
+        if(key != "content-range")
+          return true;
+        std::string value(header.substr(colon + 1));
+        const auto first = value.find_first_not_of(" \t");
+        if(first == std::string::npos)
+          return true;
+        const auto last = value.find_last_not_of(" \t");
+        value = value.substr(first, last - first + 1);
+        const std::string prefix = "bytes ";
+        if(!value.starts_with(prefix))
+          return true;
+        const std::string_view range(value.data() + prefix.size(), value.size() - prefix.size());
+        if(range.starts_with("*/"))
+        {
+          std::int64_t total = -1;
+          if(parse_int64(range.substr(2), total))
+            content_range_total = total;
+          return true;
+        }
+        const auto dash = range.find('-');
+        const auto slash = range.find('/');
+        if(dash == std::string_view::npos || slash == std::string_view::npos || dash > slash)
+          return true;
+        std::int64_t start = -1;
+        std::int64_t total = -1;
+        if(parse_int64(range.substr(0, dash), start))
+          content_range_start = start;
+        if(parse_int64(range.substr(slash + 1), total))
+          content_range_total = total;
+        return true;
+      }));
+    session.SetProgressCallback(cpr::ProgressCallback(
+      [app_mgr, &message_sent, &file_name, &last_progress_emit, &progress_offset](
+        auto download_total,
+        auto download_now,
+        auto upload_total,
+        auto upload_now,
+        intptr_t user_data)
+      {
+        const auto offset = static_cast<cpr::cpr_pf_arg_t>(progress_offset);
+        const auto known_total = download_total > 0 ? download_total + offset : 0;
+        const auto current_bytes = download_now + offset;
+        if(!message_sent && known_total > 0)
         {
           std::string size_string;
           long last_size = 0;
-          long size = download_total;
+          long size = static_cast<long>(known_total);
           int exp = 0;
           const std::vector<std::string> units{ "B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB" };
           while(size > 1024 && exp < units.size())
@@ -92,20 +243,111 @@ bool performDownload(ImportModInfo& info, ApplicationManager* app_mgr)
         if(last_progress_emit == std::chrono::steady_clock::time_point{} ||
            now - last_progress_emit >= std::chrono::milliseconds(200) || finished)
         {
-          app_mgr->sendDownloadProgress(static_cast<qint64>(download_now),
-                                        total_known ? static_cast<qint64>(download_total) : 0);
+          app_mgr->sendDownloadProgress(static_cast<qint64>(current_bytes),
+                                        known_total > 0 ? static_cast<qint64>(known_total) : 0);
           last_progress_emit = now;
         }
         return true;
       }));
-  if(response.status_code != 200)
-  {
-    sfs::remove(download_path / file_name);
-    throw std::runtime_error("Download failed with response: \"" + response.status_line +
-                             "\" (code " + std::to_string(response.status_code) + ").");
+    cpr::Response response = session.Download(
+      cpr::WriteCallback(
+        [&fstream, &file_opened, &write_error](std::string_view data, intptr_t) -> bool
+        {
+          if(!file_opened)
+            return true;
+          fstream.write(data.data(), static_cast<std::streamsize>(data.size()));
+          if(!fstream)
+          {
+            write_error = true;
+            return false;
+          }
+          return true;
+        }));
+
+    if(restart_required)
+    {
+      if(fstream.is_open())
+        fstream.close();
+      std::error_code remove_error;
+      sfs::remove(part_path, remove_error);
+      if(range_restarts == 0)
+      {
+        range_restarts++;
+        app_mgr->sendLogMessage(
+          Log::LOG_WARNING,
+          std::format("Server did not accept resume request for \"{}\", restarting download.",
+                      file_name.string()));
+        continue;
+      }
+      throw std::runtime_error("Download failed: Unexpected range response from server.");
+    }
+    if(fstream.is_open())
+      fstream.close();
+    if(file_error || write_error)
+      throw std::runtime_error("Failed to write to disk.");
+    if(response.error.code != cpr::ErrorCode::OK)
+    {
+      std::string error_message = response.error.message;
+      if(error_message.empty())
+        error_message = std::to_string(response.error.code);
+      const auto error_code = response.error.code;
+      const bool retryable = error_code == cpr::ErrorCode::PARTIAL_FILE ||
+                             error_code == cpr::ErrorCode::COULDNT_CONNECT ||
+                             error_code == cpr::ErrorCode::COULDNT_RESOLVE_HOST ||
+                             error_code == cpr::ErrorCode::OPERATION_TIMEDOUT ||
+                             error_code == cpr::ErrorCode::RECV_ERROR ||
+                             error_code == cpr::ErrorCode::SEND_ERROR ||
+                             error_code == cpr::ErrorCode::GOT_NOTHING ||
+                             error_code == cpr::ErrorCode::HTTP2 ||
+                             error_code == cpr::ErrorCode::HTTP2_STREAM ||
+                             error_code == cpr::ErrorCode::SSL_CONNECT_ERROR;
+      if(retryable && transient_retries < max_transient_retries)
+      {
+        transient_retries++;
+        app_mgr->sendLogMessage(
+          Log::LOG_WARNING,
+          std::format("Download of \"{}\" interrupted: {}. Retrying ({}/{}).",
+                      file_name.string(),
+                      error_message,
+                      transient_retries,
+                      max_transient_retries));
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        continue;
+      }
+      throw std::runtime_error("Download failed: \"" + error_message + "\" (code " +
+                               std::to_string(response.status_code) + ").");
+    }
+    if(response.status_code == 416 && resume_offset > 0)
+    {
+      if(content_range_total >= 0 &&
+         static_cast<std::uintmax_t>(content_range_total) == resume_offset)
+        break;
+      std::error_code remove_error;
+      sfs::remove(part_path, remove_error);
+      if(range_restarts == 0)
+      {
+        range_restarts++;
+        app_mgr->sendLogMessage(
+          Log::LOG_WARNING,
+          std::format("Partial download of \"{}\" is invalid, restarting download.",
+                      file_name.string()));
+        continue;
+      }
+      throw std::runtime_error("Download failed with response: \"" + response.status_line +
+                               "\" (code " + std::to_string(response.status_code) + ").");
+    }
+    if(response.status_code != 200 && response.status_code != 206)
+    {
+      throw std::runtime_error("Download failed with response: \"" + response.status_line +
+                               "\" (code " + std::to_string(response.status_code) + ").");
+    }
+    break;
   }
-  fstream.close();
-  info.local_source = download_path / file_name;
+
+  std::error_code rename_error;
+  sfs::remove(final_path, rename_error);
+  sfs::rename(part_path, final_path);
+  info.local_source = final_path;
   info.current_path = info.local_source;
   return true;
 }
