@@ -142,6 +142,7 @@ void MainWindow::setCmdArgument(std::string argument)
     info.action_type = ImportModInfo::download;
     info.remote_request_url = argument;
     mod_import_queue_.push(info);
+    updateDownloadQueue();
   }
 }
 
@@ -857,12 +858,14 @@ void MainWindow::importMod()
 {
   ImportModInfo info = mod_import_queue_.top();
   setBusyStatus(true);
+  updateDownloadQueue();
   if(info.action_type == ImportModInfo::download)
   {
     if(!initNexusApiKey())
     {
       mod_import_queue_.pop();
       setBusyStatus(false);
+      updateDownloadQueue();
       if(!mod_import_queue_.empty())
         importMod();
       return;
@@ -890,6 +893,38 @@ void MainWindow::importMod()
     Log::info("Importing mod '" + info.local_source.string() + "'");
     setStatusMessage("Importing mod");
     emit extractArchive(info);
+  }
+}
+
+void MainWindow::updateDownloadQueue()
+{
+  ui->download_queue_list->clear();
+  auto queue = mod_import_queue_;
+  const bool download_active =
+    !mod_import_queue_.empty() && mod_import_queue_.top().action_type == ImportModInfo::download;
+  bool first_download = true;
+  while(!queue.empty())
+  {
+    const ImportModInfo info = queue.top();
+    queue.pop();
+    if(info.action_type != ImportModInfo::download)
+      continue;
+    QString name;
+    if(!info.remote_mod_name.empty())
+      name = QString::fromStdString(info.remote_mod_name);
+    else if(!info.remote_request_url.empty())
+      name = QString::fromStdString(info.remote_request_url);
+    else
+      name = QString::fromStdString(info.remote_source);
+    if(!info.remote_file_name.empty())
+      name += " (" + QString::fromStdString(info.remote_file_name) + ")";
+    else if(info.remote_file_id >= 0)
+      name += " (file " + QString::number(info.remote_file_id) + ")";
+    const QString status = first_download && download_active ? "Downloading" : "Queued";
+    auto* item = new QListWidgetItem(status + ": " + name);
+    item->setToolTip(name);
+    ui->download_queue_list->addItem(item);
+    first_download = false;
   }
 }
 
@@ -1165,7 +1200,6 @@ void MainWindow::enableModifyApps(bool enabled)
   ui->edit_app_button->setEnabled(enabled);
   ui->check_mod_updates_button->setEnabled(enabled);
   ui->settings_button->setEnabled(enabled);
-  ui->add_mod_button->setEnabled(enabled);
 }
 
 void MainWindow::enableModifyDeployers(bool enabled)
@@ -2034,7 +2068,10 @@ void MainWindow::onAddModAborted(QString temp_dir)
     box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
     int answer = box.exec();
     if(answer == QMessageBox::Yes)
+    {
       mod_import_queue_ = std::priority_queue<ImportModInfo>();
+      updateDownloadQueue();
+    }
     else
       abort = false;
   }
@@ -2068,6 +2105,7 @@ void MainWindow::onExtractionComplete(ImportModInfo info)
 {
   setBusyStatus(false);
   mod_import_queue_.pop();
+  updateDownloadQueue();
   if(!info.last_action_was_successful)
   {
     if(!mod_import_queue_.empty())
@@ -3054,6 +3092,7 @@ void MainWindow::on_add_mod_button_clicked()
   }
   Log::debug("Queued download request for \"" + input.trimmed().toStdString() + "\".");
   mod_import_queue_.push(info);
+  updateDownloadQueue();
   if(mod_import_queue_.size() == 1)
     importMod();
 }
@@ -3274,6 +3313,7 @@ void MainWindow::onReceiveIpcMessage(QString message)
     info.action_type = ImportModInfo::download;
     info.remote_request_url = message.toStdString();
     mod_import_queue_.push(info);
+    updateDownloadQueue();
     if(mod_import_queue_.size() == 1)
       importMod();
   }
@@ -3289,6 +3329,7 @@ void MainWindow::onDownloadComplete(ImportModInfo info)
   info.target_path = ui->info_sdir_label->text().toStdString();
   info.target_path /= temp_dir_.toStdString();
   mod_import_queue_.push(info);
+  updateDownloadQueue();
   importMod();
 }
 
@@ -3306,6 +3347,7 @@ void MainWindow::onModDownloadRequested(int app_id,
   info.target_group_id = mod_id;
   info.version_overwrite = version.toStdString();
   mod_import_queue_.push(info);
+  updateDownloadQueue();
   if(mod_import_queue_.size() == 1)
     importMod();
 }
@@ -3314,6 +3356,7 @@ void MainWindow::onDownloadFailed()
 {
   onCompletedOperations("Download failed");
   mod_import_queue_.pop();
+  updateDownloadQueue();
   if(!mod_import_queue_.empty())
     importMod();
 }

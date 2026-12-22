@@ -375,6 +375,8 @@ private:
    * \brief Extracts or downloads the next mod in mod_import_targets_.
    */
   void importMod();
+  /*! \brief Updates the download queue tab with the current contents of mod_import_queue_. */
+  void updateDownloadQueue();
   /*!
    * \brief Sets the visibility status of the progress bar and disabled various UI elements while
    * the \ref ApplicationManager is busy.
