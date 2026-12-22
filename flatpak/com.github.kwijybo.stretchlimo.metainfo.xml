@@ -49,6 +49,7 @@
           <li>Added a Downloads tab to the bottom pane showing active and queued downloads</li>
           <li>Kept the Add button enabled while downloads and mod imports are in progress</li>
           <li>Fixed NexusMods download handling for nxm links with trailing query parameters and for downloads without an nxm request URL</li>
+          <li>Fixed the bottom pane being hidden on startup and kept it visible when downloads are queued</li>
         </ul>
       </description>
     </release>

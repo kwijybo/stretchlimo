@@ -22,6 +22,10 @@
         {
           "type" : 2,
           "short_description" : "Fixed NexusMods download handling for nxm links with trailing query parameters and for downloads without an nxm request URL"
+        },
+        {
+          "type" : 2,
+          "short_description" : "Fixed the bottom pane being hidden on startup and kept it visible when downloads are queued"
         }
       ]
     },

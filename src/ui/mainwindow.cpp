@@ -143,6 +143,8 @@ void MainWindow::setCmdArgument(std::string argument)
     info.remote_request_url = argument;
     mod_import_queue_.push(info);
     updateDownloadQueue();
+    ui->log_container->setVisible(true);
+    ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
   }
 }
 
@@ -1019,7 +1021,7 @@ void MainWindow::setupLog()
   QStringList config_paths = QStandardPaths::standardLocations(QStandardPaths::AppConfigLocation);
   if(!config_paths.empty())
     Log::init(std::filesystem::path(config_paths[0].toStdString()) / "logs");
-  ui->log_container->setVisible(false);
+  ui->log_container->setVisible(true);
   ui->log_frame->setMaximumBlockCount(1000);
   auto button = new QPushButton(this);
   button->setText("Log");
@@ -3093,6 +3095,8 @@ void MainWindow::on_add_mod_button_clicked()
   Log::debug("Queued download request for \"" + input.trimmed().toStdString() + "\".");
   mod_import_queue_.push(info);
   updateDownloadQueue();
+  ui->log_container->setVisible(true);
+  ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
   if(mod_import_queue_.size() == 1)
     importMod();
 }
@@ -3314,6 +3318,8 @@ void MainWindow::onReceiveIpcMessage(QString message)
     info.remote_request_url = message.toStdString();
     mod_import_queue_.push(info);
     updateDownloadQueue();
+    ui->log_container->setVisible(true);
+    ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
     if(mod_import_queue_.size() == 1)
       importMod();
   }
@@ -3348,6 +3354,8 @@ void MainWindow::onModDownloadRequested(int app_id,
   info.version_overwrite = version.toStdString();
   mod_import_queue_.push(info);
   updateDownloadQueue();
+  ui->log_container->setVisible(true);
+  ui->log_tab_widget->setCurrentWidget(ui->download_queue_tab);
   if(mod_import_queue_.size() == 1)
     importMod();
 }
