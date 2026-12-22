@@ -1407,7 +1407,7 @@
              <string>Add a mod from a NexusMods nxm:// or mod page link</string>
             </property>
             <property name="text">
-             <string>Add</string>
+             <string>Add Mod</string>
             </property>
            </widget>
           </item>
