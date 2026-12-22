@@ -1,5 +1,7 @@
 #include "api.h"
 #include "../parseerror.h"
+#include <exception>
+#include <format>
 #include <iostream>
 #include <json/json.h>
 #include <ranges>
@@ -8,6 +10,70 @@
 using namespace nexus;
 namespace str = std::ranges;
 
+namespace
+{
+long parseGraphqlId(const Json::Value& value)
+{
+  if(value.isNull())
+    return -1;
+  if(value.isString())
+  {
+    try
+    {
+      return std::stol(value.asString());
+    }
+    catch(const std::exception&)
+    {
+      return -1;
+    }
+  }
+  if(value.isNumeric())
+    return value.asInt64();
+  return -1;
+}
+
+Json::Value postGraphql(const std::string& query,
+                        const Json::Value& variables,
+                        const std::string& api_key)
+{
+  Json::Value payload;
+  payload["query"] = query;
+  payload["variables"] = variables;
+  Json::StreamWriterBuilder writer;
+  writer["indentation"] = "";
+  const std::string body = Json::writeString(writer, payload);
+
+  cpr::Header headers{ { "Content-Type", "application/json" } };
+  if(!api_key.empty())
+    headers["apikey"] = api_key;
+  cpr::Response response = cpr::Post(
+    cpr::Url("https://api.nexusmods.com/v2/graphql"), headers, cpr::Body{ body });
+  if(response.status_code != 200)
+    throw std::runtime_error(std::format(
+      "Failed to query NexusMods GraphQL API. Response code was {}", response.status_code));
+
+  Json::Value json_body;
+  Json::Reader reader;
+  if(!reader.parse(response.text.c_str(), json_body))
+    throw ParseError("Failed to parse response from NexusMods.");
+
+  if(json_body.isMember("errors") && json_body["errors"].isArray())
+  {
+    std::string messages;
+    for(const auto& error : json_body["errors"])
+    {
+      if(!messages.empty())
+        messages += "; ";
+      messages += error.get("message", "Unknown GraphQL error").asString();
+    }
+    if(!messages.empty())
+      throw std::runtime_error("NexusMods GraphQL error: " + messages);
+  }
+  if(!json_body.isMember("data"))
+    throw ParseError("Failed to parse response from NexusMods.");
+  return json_body;
+}
+}
 
 void Api::setApiKey(const std::string& api_key)
 {
@@ -279,6 +345,93 @@ std::vector<std::pair<std::string, std::vector<std::string>>> Api::getChangelogs
               return a > b;
             });
   return changelogs;
+}
+
+ModRequirements Api::getModRequirements(const std::string& mod_url)
+{
+  auto domain_and_mod = extractDomainAndModId(mod_url);
+  if(!domain_and_mod)
+    throw std::runtime_error(std::format("Could not parse mod URL: \"{}\".", mod_url));
+  return getModRequirements(domain_and_mod->first, domain_and_mod->second);
+}
+
+ModRequirements Api::getModRequirements(const std::string& domain_name, long mod_id)
+{
+  static const std::string query = R"(
+query ModRequirements($gameDomain: String!, $modId: Int!, $offset: Int!, $count: Int!) {
+  legacyModsByDomain(ids: [{gameDomain: $gameDomain, modId: $modId}], count: 1) {
+    nodes {
+      modId
+      gameId
+      name
+      modRequirements {
+        nexusRequirements(offset: $offset, count: $count) {
+          totalCount
+          nodes {
+            modId
+            gameId
+            modName
+            url
+            externalRequirement
+            notes
+          }
+        }
+      }
+    }
+  }
+})";
+
+  constexpr long page_size = 50;
+  ModRequirements result;
+  long offset = 0;
+  while(true)
+  {
+    Json::Value variables;
+    variables["gameDomain"] = domain_name;
+    variables["modId"] = static_cast<Json::Int64>(mod_id);
+    variables["offset"] = static_cast<Json::Int64>(offset);
+    variables["count"] = static_cast<Json::Int64>(page_size);
+    Json::Value json_body = postGraphql(query, variables, api_key_);
+
+    const auto& nodes = json_body["data"]["legacyModsByDomain"]["nodes"];
+    if(!nodes.isArray() || nodes.empty())
+      throw std::runtime_error(std::format(
+        "Failed to get requirements for mod with id {} from NexusMods.", mod_id));
+
+    const auto& node = nodes[0];
+    if(offset == 0)
+    {
+      result.game_id = parseGraphqlId(node["gameId"]);
+      result.mod_name = node["name"].asString();
+    }
+
+    const auto& requirement_page = node["modRequirements"]["nexusRequirements"];
+    const auto& requirement_nodes = requirement_page["nodes"];
+    if(!requirement_nodes.isArray())
+      break;
+    for(const auto& requirement_json : requirement_nodes)
+      result.requirements.emplace_back(requirement_json);
+
+    offset += requirement_nodes.size();
+    const long total_count = requirement_page["totalCount"].asInt64();
+    if(requirement_nodes.empty() || offset >= total_count)
+      break;
+  }
+  return result;
+}
+
+std::string Api::getGameDomain(long game_id)
+{
+  static const std::string query =
+    R"(query GameDomain($id: ID!) { game(id: $id) { domainName } })";
+  Json::Value variables;
+  variables["id"] = std::to_string(game_id);
+  Json::Value json_body = postGraphql(query, variables, api_key_);
+  const auto& game = json_body["data"]["game"];
+  if(!game.isObject() || !game.isMember("domainName") || !game["domainName"].isString())
+    throw std::runtime_error(
+      std::format("Failed to get game domain for game with id {}.", game_id));
+  return game["domainName"].asString();
 }
 
 bool Api::modUrlIsValid(const std::string& url)

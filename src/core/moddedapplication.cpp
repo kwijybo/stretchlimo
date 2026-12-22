@@ -6,6 +6,7 @@
 #include "reversedeployer.h"
 #include <algorithm>
 #include <fstream>
+#include <map>
 #include <ranges>
 #include <regex>
 
@@ -1493,6 +1494,66 @@ nexus::Page ModdedApplication::getNexusPage(int mod_id)
   return nexus::Api::getNexusPage(iter->remote_source);
 }
 
+DependencyCheckResult ModdedApplication::checkModDependencies(int mod_id)
+{
+  auto iter = std::find_if(
+    installed_mods_.begin(), installed_mods_.end(), [mod_id](Mod m) { return m.id == mod_id; });
+  if(iter == installed_mods_.end())
+    throw std::runtime_error("Error: Unknown mod id: " + std::to_string(mod_id));
+
+  DependencyCheckResult result;
+  result.mod_id = iter->id;
+  result.mod_name = iter->name;
+  if(!nexus::Api::modUrlIsValid(iter->remote_source))
+    return result;
+
+  auto domain_and_mod = nexus::Api::extractDomainAndModId(iter->remote_source);
+  if(!domain_and_mod)
+    return result;
+  const std::string& domain_name = domain_and_mod->first;
+
+  std::vector<InstalledRemoteMod> installed_mods;
+  for(const auto& mod : installed_mods_)
+  {
+    auto installed_domain_and_mod = nexus::Api::extractDomainAndModId(mod.remote_source);
+    if(!installed_domain_and_mod)
+      continue;
+    installed_mods.push_back(
+      { installed_domain_and_mod->first, installed_domain_and_mod->second });
+  }
+
+  nexus::ModRequirements mod_requirements =
+    nexus::Api::getModRequirements(domain_name, domain_and_mod->second);
+
+  std::map<long, std::string> game_domains;
+  auto resolve_game_domain = [&game_domains](long game_id) -> std::string
+  {
+    auto known_domain = game_domains.find(game_id);
+    if(known_domain != game_domains.end())
+      return known_domain->second;
+    std::string resolved_domain;
+    try
+    {
+      resolved_domain = nexus::Api::getGameDomain(game_id);
+    }
+    catch(const std::exception&)
+    {
+      resolved_domain.clear();
+    }
+    game_domains.emplace(game_id, resolved_domain);
+    return resolved_domain;
+  };
+
+  result.missing = findMissingDependencies(
+    mod_requirements, domain_name, installed_mods, resolve_game_domain);
+  return result;
+}
+
+int ModdedApplication::getLastInstalledModId() const
+{
+  return last_mod_id_;
+}
+
 void ModdedApplication::checkForModUpdates()
 {
   std::vector<int> target_mod_indices;
@@ -2164,6 +2225,7 @@ void ModdedApplication::replaceMod(const ImportModInfo& info)
   index->remote_mod_id = info.remote_mod_id;
   index->remote_file_id = info.remote_file_id;
   index->remote_type = info.remote_type;
+  last_mod_id_ = index->id;
 
   std::vector<float> weights_profiles;
   std::vector<float> weights_mods;

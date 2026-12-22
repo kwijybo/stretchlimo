@@ -5,6 +5,7 @@ set(TEST_SOURCES
         test_backupmanager.cpp
         test_bg3deployer.cpp
         test_cryptography.cpp
+        test_dependencies.cpp
         test_deployer.cpp
         test_fomodinstaller.cpp
         test_importmodinfo.cpp

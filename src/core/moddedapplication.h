@@ -9,6 +9,7 @@
 #include "autotag.h"
 #include "backupmanager.h"
 #include "deployer.h"
+#include "dependencycheck.h"
 #include "deployerinfo.h"
 #include "editautotagaction.h"
 #include "editdeployerinfo.h"
@@ -597,6 +598,14 @@ public:
    * \return A Mod object containing all data from NexusMods regarding that mod.
    */
   nexus::Page getNexusPage(int mod_id);
+  /*!
+   * \brief Checks the requirements of the given mod against installed mods.
+   * \param mod_id Target mod id.
+   * \return Information about unsatisfied requirements.
+   */
+  DependencyCheckResult checkModDependencies(int mod_id);
+  /*! \brief Getter for the id of the last installed mod, or -1 if none was installed. */
+  int getLastInstalledModId() const;
   /*! \brief Checks for updates for all mods. */
   void checkForModUpdates();
   /*!

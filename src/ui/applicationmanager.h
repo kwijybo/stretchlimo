@@ -506,6 +506,13 @@ signals:
    */
   void sendNexusPage(int app_id, int mod_id, nexus::Page page);
   /*!
+   * \brief Sends the result of a mod dependency check.
+   * \param app_id App to which the mod belongs.
+   * \param result Contains information about missing dependencies.
+   * \param manual If true: The check was requested manually by the user.
+   */
+  void sendModDependencies(int app_id, DependencyCheckResult result, bool manual);
+  /*!
    * \brief Signals successful completion of a mod download.
    * \param info ImportModInfo::local_source contains the download directory.
    */
@@ -515,8 +522,10 @@ signals:
   /*!
    * \brief Signals mod installation has been completed.
    * \param success If true: Installation was successful.
+   * \param app_id App to which the installed mod belongs.
+   * \param mod_id Limo mod id of the installed mod, or -1 if installation failed.
    */
-  void modInstallationComplete(bool success);
+  void modInstallationComplete(bool success, int app_id, int mod_id);
   /*!
    * \brief Sends data about externally modified files for one app for one deployer.
    * \param app_id Target app.
@@ -979,6 +988,13 @@ public slots:
    * \param mod_id Target mod id.
    */
   void getNexusPage(int app_id, int mod_id);
+  /*!
+   * \brief Checks the requirements of the given mod against installed mods.
+   * \param app_id App to which the mod belongs.
+   * \param mod_id Target mod id.
+   * \param manual If true: The check was requested manually by the user.
+   */
+  void checkModDependencies(int app_id, int mod_id, bool manual);
   /*!
    * \brief Downloads a mod from nexusmods
    *

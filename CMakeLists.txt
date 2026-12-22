@@ -110,6 +110,8 @@ set(CORE_SOURCES
         src/core/deployerfactory.cpp
         src/core/deployerfactory.h
         src/core/deployerinfo.h
+        src/core/dependencycheck.cpp
+        src/core/dependencycheck.h
         src/core/editapplicationinfo.h
         src/core/editautotagaction.cpp
         src/core/editautotagaction.h
@@ -153,6 +155,8 @@ set(CORE_SOURCES
         src/core/nexus/file.h
         src/core/nexus/mod.cpp
         src/core/nexus/mod.h
+        src/core/nexus/requirement.cpp
+        src/core/nexus/requirement.h
         src/core/openmwarchivedeployer.cpp
         src/core/openmwarchivedeployer.h
         src/core/openmwplugindeployer.cpp
@@ -254,6 +258,9 @@ set(PROJECT_SOURCES
         src/ui/colors.h
         src/ui/conflictsmodel.cpp
         src/ui/conflictsmodel.h
+        src/ui/dependencydialog.cpp
+        src/ui/dependencydialog.h
+        src/ui/dependencydialog.ui
         src/ui/deployerlistmodel.cpp
         src/ui/deployerlistmodel.h
         src/ui/deployerlistproxymodel.cpp

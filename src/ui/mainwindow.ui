@@ -1638,6 +1638,17 @@
     <string>Show Nexus Page</string>
    </property>
   </action>
+  <action name="actionCheck_Dependencies">
+   <property name="icon">
+    <iconset theme="dialog-warning"/>
+   </property>
+   <property name="text">
+    <string>Check Dependencies</string>
+   </property>
+   <property name="toolTip">
+    <string>Check whether NexusMods dependencies of the selected mod are installed</string>
+   </property>
+  </action>
   <action name="actionReinstall_From_Local">
    <property name="icon">
     <iconset theme="view-refresh"/>

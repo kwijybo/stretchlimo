@@ -19,6 +19,7 @@
 #include "backupnamedelegate.h"
 #include "conflictsmodel.h"
 #include "core/importmodinfo.h"
+#include "dependencydialog.h"
 #include "deployerlistmodel.h"
 #include "deployerlistproxymodel.h"
 #include "editmodsourcesdialog.h"
@@ -218,6 +219,8 @@ private:
   std::unique_ptr<EditModSourcesDialog> edit_mod_sources_dialog_;
   /*! \brief Reusable dialog for displaying NexusMods data for a mod. */
   std::unique_ptr<NexusModDialog> nexus_mod_dialog_;
+  /*! \brief Dialog used to display unsatisfied dependencies of a mod. */
+  std::unique_ptr<DependencyDialog> dependency_dialog_;
   /*! \brief Reusable dialog for displaying external changes to files. */
   std::unique_ptr<ExternalChangesDialog> external_changes_dialog_;
   /*! \brief Reusable dialog for exporting the configuration of the current app. */
@@ -986,6 +989,15 @@ private slots:
    * \param page Page with mod data.
    */
   void onGetNexusPage(int app_id, int mod_id, nexus::Page page);
+  /*! \brief Checks dependencies of the currently selected mod. */
+  void on_actionCheck_Dependencies_triggered();
+  /*!
+   * \brief Handles the result of a mod dependency check.
+   * \param app_id App to which the mod belongs.
+   * \param result Contains information about missing dependencies.
+   * \param manual If true: The check was requested manually by the user.
+   */
+  void onGetModDependencies(int app_id, DependencyCheckResult result, bool manual);
   /*!
    * \brief Called by the IPC server when a message from another Limo instance was received.
    * If the message contains a nexus mod nxm link: Downloads the respective mod.
@@ -1034,8 +1046,10 @@ private slots:
   /*!
    *  \brief Proceeds with the next mod import, if the queue is not empty.
    *  \param success If true: Installation was successful.
+   *  \param app_id App to which the installed mod belongs.
+   *  \param mod_id Limo mod id of the installed mod, or -1 if installation failed.
    */
-  void onModInstallationComplete(bool success);
+  void onModInstallationComplete(bool success, int app_id, int mod_id);
   /*!
    * \brief If at least one file has been changed: Show a ExternalChangesDialog.
    * Afterwards, get external changes for other deployers. If there are none: Begin deployment.
@@ -1157,6 +1171,13 @@ signals:
    * \param deployer Target deployer.
    */
   void getDeployerInfo(int app_id, int deployer);
+  /*!
+   * \brief Checks dependencies of a mod against installed mods.
+   * \param app_id The target \ref ModdedApplication "application".
+   * \param mod_id Limo mod id of the mod to check.
+   * \param manual If true: The check was requested manually by the user.
+   */
+  void checkModDependencies(int app_id, int mod_id, bool manual);
   /*!
    * \brief Installs a new mod for one \ref ModdedApplication "application" using
    * the given Installer type.

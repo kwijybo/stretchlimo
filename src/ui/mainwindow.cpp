@@ -97,6 +97,7 @@ Q_DECLARE_METATYPE(std::vector<EditManualTagAction>);
 Q_DECLARE_METATYPE(std::vector<EditAutoTagAction>);
 Q_DECLARE_METATYPE(EditProfileInfo);
 Q_DECLARE_METATYPE(nexus::Page);
+Q_DECLARE_METATYPE(DependencyCheckResult);
 Q_DECLARE_METATYPE(ExternalChangesInfo);
 Q_DECLARE_METATYPE(FileChangeChoices);
 Q_DECLARE_METATYPE(Tool);
@@ -227,6 +228,7 @@ void MainWindow::setupConnections()
   qRegisterMetaType<std::vector<EditAutoTagAction>>();
   qRegisterMetaType<EditProfileInfo>();
   qRegisterMetaType<nexus::Page>();
+  qRegisterMetaType<DependencyCheckResult>();
   qRegisterMetaType<ExternalChangesInfo>();
   qRegisterMetaType<FileChangeChoices>();
   qRegisterMetaType<Tool>();
@@ -420,6 +422,10 @@ void MainWindow::setupConnections()
           app_manager_, &ApplicationManager::getNexusPage);
   connect(app_manager_, &ApplicationManager::sendNexusPage,
           this, &MainWindow::onGetNexusPage);
+  connect(this, &MainWindow::checkModDependencies,
+          app_manager_, &ApplicationManager::checkModDependencies);
+  connect(app_manager_, &ApplicationManager::sendModDependencies,
+          this, &MainWindow::onGetModDependencies);
   connect(this, &MainWindow::downloadMod,
           app_manager_, &ApplicationManager::downloadMod);
   connect(app_manager_, &ApplicationManager::downloadComplete,
@@ -566,8 +572,8 @@ void MainWindow::setupMenus()
                                     ui->actionRemove_Mods,          ui->actionRemove_Other_Versions,
                                     ui->actionEdit_Tags_for_mods,   ui->actionUpdate_Tags,
                                     ui->actionEdit_Mod_Sources,     ui->actionShow_Nexus_Page,
-                                    ui->actionReinstall_From_Local, ui->actionCheck_For_Updates,
-                                    ui->actionSuppress_Update };
+                                    ui->actionCheck_Dependencies,   ui->actionReinstall_From_Local,
+                                    ui->actionCheck_For_Updates,    ui->actionSuppress_Update };
   std::sort(mod_list_actions.begin(), mod_list_actions.end(), sort_actions);
   mod_list_menu_->addActions(mod_list_actions);
 
@@ -728,6 +734,8 @@ void MainWindow::setupDialogs()
           &NexusModDialog::modDownloadRequested,
           this,
           &MainWindow::onModDownloadRequested);
+
+  dependency_dialog_ = std::make_unique<DependencyDialog>();
 
   external_changes_dialog_ = std::make_unique<ExternalChangesDialog>();
   connect(external_changes_dialog_.get(),
@@ -1877,6 +1885,7 @@ void MainWindow::onModListContextMenu(QPoint pos)
     ui->actionRemove_Other_Versions->setVisible(contains_groups);
     ui->actionEdit_Mod_Sources->setVisible(false);
     ui->actionShow_Nexus_Page->setVisible(false);
+    ui->actionCheck_Dependencies->setVisible(false);
     ui->actionReinstall_From_Local->setVisible(false);
     ui->actionCheck_For_Updates->setVisible(true);
     ui->actionSuppress_Update->setVisible(true);
@@ -1902,6 +1911,7 @@ void MainWindow::onModListContextMenu(QPoint pos)
     const auto url = idx.data(ModListModel::remote_source_role).toString().toStdString();
     const bool is_valid_remote = nexus::Api::modUrlIsValid(url);
     ui->actionShow_Nexus_Page->setVisible(is_valid_remote);
+    ui->actionCheck_Dependencies->setVisible(is_valid_remote);
     ui->actionCheck_For_Updates->setVisible(is_valid_remote);
     const auto local_path = idx.data(ModListModel::local_source_role).toString().toStdString();
     ui->actionReinstall_From_Local->setVisible(!local_path.empty() &&
@@ -2455,6 +2465,7 @@ void MainWindow::setupIcons()
   ui->actionadd_to_deployer->setIcon(QIcon::fromTheme("editor"));
   ui->actionmove_mod->setIcon(QIcon::fromTheme("adjustrow"));
   ui->actionShow_Nexus_Page->setIcon(QIcon::fromTheme("globe"));
+  ui->actionCheck_Dependencies->setIcon(QIcon::fromTheme("dialog-warning"));
   ui->actionCheck_For_Updates->setIcon(QIcon::fromTheme("update-none"));
   ui->check_mod_updates_button->setIcon(QIcon::fromTheme("update-none"));
   ui->actionget_file_conflicts->setIcon(QIcon::fromTheme("document-duplicate"));
@@ -3522,6 +3533,42 @@ void MainWindow::onGetNexusPage(int app_id, int mod_id, nexus::Page page)
   nexus_mod_dialog_->show();
 }
 
+void MainWindow::on_actionCheck_Dependencies_triggered()
+{
+  if(!initNexusApiKey())
+    return;
+
+  setStatusMessage("Checking mod dependencies");
+  setBusyStatus(true);
+  const auto index = mod_list_proxy_->mapToSource(ui->mod_list->selectionModel()->currentIndex());
+  const int mod_id = mod_list_model_->data(index, ModListModel::mod_id_role).toInt();
+  emit checkModDependencies(currentApp(), mod_id, true);
+}
+
+void MainWindow::onGetModDependencies(int app_id,
+                                      DependencyCheckResult result,
+                                      bool manual)
+{
+  if(result.missing.empty())
+  {
+    if(manual)
+    {
+      QMessageBox box(QMessageBox::Information,
+                      "Dependencies",
+                      "All dependencies for \"" + QString::fromStdString(result.mod_name) +
+                        "\" are satisfied.",
+                      QMessageBox::Ok,
+                      this);
+      box.exec();
+    }
+    return;
+  }
+  dependency_dialog_->setupDialog(result);
+  dependency_dialog_->show();
+  dependency_dialog_->activateWindow();
+  dependency_dialog_->raise();
+}
+
 void MainWindow::onReceiveIpcMessage(QString message)
 {
   activateWindow();
@@ -3691,9 +3738,14 @@ void MainWindow::on_actionSuppress_Update_triggered()
   emit getModInfo(currentApp());
 }
 
-void MainWindow::onModInstallationComplete(bool success)
+void MainWindow::onModInstallationComplete(bool success, int app_id, int mod_id)
 {
   onCompletedOperations(success ? "Installation complete" : "Installation failed");
+  if(success && mod_id >= 0 && nexus::Api::isInitialized())
+  {
+    setStatusMessage("Checking mod dependencies");
+    emit checkModDependencies(app_id, mod_id, false);
+  }
   if(!mod_import_queue_.empty())
     importMod();
 }

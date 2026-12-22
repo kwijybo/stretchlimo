@@ -7,6 +7,7 @@
 
 #include "file.h"
 #include "mod.h"
+#include "requirement.h"
 #include "../importmodinfo.h"
 #include <cpr/cpr.h>
 #include <optional>
@@ -121,6 +122,25 @@ public:
    */
   static std::vector<std::pair<std::string, std::vector<std::string>>> getChangelogs(
     const std::string& mod_url);
+  /*!
+   * \brief Fetches requirements for the given mod from the NexusMods GraphQL API.
+   * \param mod_url URL to the mod on NexusMods.
+   * \return The requirements of the mod.
+   */
+  static ModRequirements getModRequirements(const std::string& mod_url);
+  /*!
+   * \brief Fetches requirements for the given mod from the NexusMods GraphQL API.
+   * \param domain_name The NexusMods domain containing the mod.
+   * \param mod_id Target mod id.
+   * \return The requirements of the mod.
+   */
+  static ModRequirements getModRequirements(const std::string& domain_name, long mod_id);
+  /*!
+   * \brief Resolves a NexusMods game id to its game domain name.
+   * \param game_id NexusMods game id.
+   * \return The game domain name.
+   */
+  static std::string getGameDomain(long game_id);
   /*!
    * \brief Checks if the given URL is a valid NexusMods mod page URL.
    * Only verifies if the URL is semantically correct, not if the target exists.

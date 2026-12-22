@@ -710,13 +710,16 @@ void ApplicationManager::unDeployModsFor(int app_id, std::vector<int> deployer_i
 void ApplicationManager::installMod(int app_id, ImportModInfo info)
 {
   bool has_thrown = false;
+  int mod_id = -1;
   if(appIndexIsValid(app_id))
   {
     has_thrown = handleExceptions<&ModdedApplication::installMod>(app_id, info);
     if(has_thrown)
       handleExceptions<&ModdedApplication::cleanupFailedInstallation>(app_id);
+    else
+      mod_id = apps_[app_id].getLastInstalledModId();
   }
-  emit modInstallationComplete(!has_thrown);
+  emit modInstallationComplete(!has_thrown, app_id, mod_id);
 }
 
 void ApplicationManager::uninstallMods(int app_id,
@@ -1180,6 +1183,19 @@ void ApplicationManager::getNexusPage(int app_id, int mod_id)
       emit sendNexusPage(app_id, mod_id, *page);
   }
   emit completedOperations();
+}
+
+void ApplicationManager::checkModDependencies(int app_id, int mod_id, bool manual)
+{
+  if(appIndexIsValid(app_id))
+  {
+    auto result = handleExceptions(
+      &ModdedApplication::checkModDependencies, apps_[app_id], mod_id);
+    if(result)
+      emit sendModDependencies(app_id, *result, manual);
+  }
+  if(manual)
+    emit completedOperations();
 }
 
 void ApplicationManager::downloadMod(ImportModInfo info)
