@@ -51,6 +51,7 @@
 #include <QTableWidget>
 #include <QThread>
 #include <QtCore>
+#include <deque>
 
 
 QT_BEGIN_NAMESPACE
@@ -301,6 +302,8 @@ private:
   std::chrono::time_point<std::chrono::high_resolution_clock> last_progress_update_time_;
   /*! \brief The last progress state. */
   float last_progress_;
+  /*! \brief Recent download samples used to show real-time transfer activity. */
+  std::deque<std::pair<std::chrono::steady_clock::time_point, qint64>> download_samples_;
   /*! \brief Tracks whether a progress signals has been received since the last busy action started. */
   bool received_progress_ = false;
   /*! \brief If true: Print debug messages. */
@@ -851,6 +854,12 @@ private slots:
    * \param progress The new progress.
    */
   void updateProgress(float progress);
+  /*!
+   * \brief Updates the progress bar and Downloads tab with active download activity.
+   * \param downloaded Number of bytes downloaded so far.
+   * \param total Total number of bytes, or 0 if unknown.
+   */
+  void updateDownloadProgress(qint64 downloaded, qint64 total);
   /*!
    * \brief Removes all selected mods.
    */

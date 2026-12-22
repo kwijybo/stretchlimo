@@ -77,6 +77,12 @@ public:
    * \param progress The progress.
    */
   void sendUpdateProgress(float progress);
+  /*!
+   * \brief Informs about download progress in bytes by emitting \ref downloadProgress.
+   * \param downloaded Number of bytes downloaded so far.
+   * \param total Total number of bytes, or 0 if unknown.
+   */
+  void sendDownloadProgress(qint64 downloaded, qint64 total);
 
 private:
   /*!
@@ -486,6 +492,12 @@ signals:
    * \param progress The progress.
    */
   void updateProgress(float progress);
+  /*!
+   * \brief Informs about download progress in bytes.
+   * \param downloaded Number of bytes downloaded so far.
+   * \param total Total number of bytes, or 0 if unknown.
+   */
+  void downloadProgress(qint64 downloaded, qint64 total);
   /*!
    * \brief Sends NexusMods data for a specific mod.
    * \param app_id App to which the mod belongs.

@@ -35,12 +35,46 @@
 #include <QSettings>
 #include <QToolButton>
 #include <QtConcurrent/QtConcurrent>
+#include <algorithm>
+#include <cmath>
 #include <ranges>
 #include <regex>
 
 namespace str = std::ranges;
 namespace stv = std::views;
 namespace sfs = std::filesystem;
+
+namespace
+{
+QString formatByteCount(qint64 bytes)
+{
+  const std::vector<QString> units{ "B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB" };
+  double value = static_cast<double>(bytes);
+  size_t unit = 0;
+  while(value >= 1024.0 && unit + 1 < units.size())
+  {
+    value /= 1024.0;
+    unit++;
+  }
+  const int precision = unit == 0 ? 0 : value >= 100.0 ? 0 : value >= 10.0 ? 1 : 2;
+  return QString::number(value, 'f', precision) + " " + units[unit];
+}
+
+QString formatDuration(qint64 seconds)
+{
+  const qint64 hours = seconds / 3600;
+  const qint64 minutes = (seconds / 60) % 60;
+  const qint64 remaining_seconds = seconds % 60;
+  QString duration;
+  if(hours > 0)
+    duration += QString::number(hours) + "h ";
+  if(minutes > 0 || hours > 0)
+    duration += QString::number(minutes) + "m ";
+  if(remaining_seconds > 0 || (hours == 0 && minutes == 0))
+    duration += QString::number(remaining_seconds) + "s";
+  return duration.trimmed();
+}
+}
 
 
 Q_DECLARE_METATYPE(std::vector<ModInfo>);
@@ -343,6 +377,8 @@ void MainWindow::setupConnections()
           this, &MainWindow::onScrollLists);
   connect(app_manager_, &ApplicationManager::updateProgress,
           this, &MainWindow::updateProgress);
+  connect(app_manager_, &ApplicationManager::downloadProgress,
+          this, &MainWindow::updateDownloadProgress);
   connect(this, &MainWindow::uninstallGroupMembers,
           app_manager_, &ApplicationManager::uninstallGroupMembers);
   connect(add_app_dialog_.get(), &AddModDialog::finished,
@@ -923,7 +959,9 @@ void MainWindow::updateDownloadQueue()
     else if(info.remote_file_id >= 0)
       name += " (file " + QString::number(info.remote_file_id) + ")";
     const QString status = first_download && download_active ? "Downloading" : "Queued";
-    auto* item = new QListWidgetItem(status + ": " + name);
+    const QString label = status + ": " + name;
+    auto* item = new QListWidgetItem(label);
+    item->setData(Qt::UserRole, label);
     item->setToolTip(name);
     ui->download_queue_list->addItem(item);
     first_download = false;
@@ -942,6 +980,8 @@ void MainWindow::setBusyStatus(bool busy, bool show_progress_bar, bool disable_a
     received_progress_ = false;
     last_progress_ = 0.0f;
     last_progress_update_time_ = std::chrono::high_resolution_clock::now();
+    download_samples_.clear();
+    progress_bar_->resetFormat();
     progress_bar_->setEnabled(busy);
     progress_bar_->setVisible(busy);
     progress_bar_->setMaximum(0);
@@ -2247,6 +2287,7 @@ void MainWindow::setupProgressBar()
   progress_bar_->setMaximum(0);
   progress_bar_->setMinimum(0);
   progress_bar_->setValue(0);
+  progress_bar_->setMinimumWidth(340);
   auto container = new QWidget();
   auto layout = new QHBoxLayout();
   layout->insertSpacing(0, 375);
@@ -2966,6 +3007,66 @@ void MainWindow::updateProgress(float progress)
     else
       progress_bar_->resetFormat();
     last_progress_ = progress;
+  }
+}
+
+void MainWindow::updateDownloadProgress(qint64 downloaded, qint64 total)
+{
+  if(!received_progress_)
+  {
+    received_progress_ = true;
+    last_progress_update_time_ = std::chrono::high_resolution_clock::now();
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  download_samples_.emplace_back(now, downloaded);
+  while(download_samples_.size() > 1 &&
+        now - download_samples_.front().first > std::chrono::seconds(10))
+    download_samples_.pop_front();
+
+  const auto& oldest = download_samples_.front();
+  const double window_seconds =
+    std::chrono::duration_cast<std::chrono::duration<double>>(now - oldest.first).count();
+  const qint64 recent_bytes = std::max<qint64>(0, downloaded - oldest.second);
+  const double recent_speed = window_seconds > 0.0 ? recent_bytes / window_seconds : 0.0;
+
+  QStringList parts;
+  int percent = 0;
+  if(total > 0)
+  {
+    percent = std::clamp(
+      static_cast<int>((static_cast<double>(downloaded) / static_cast<double>(total)) * 100.0),
+      0,
+      100);
+    last_progress_ = static_cast<float>(static_cast<double>(downloaded) / total);
+    progress_bar_->setMaximum(100);
+    progress_bar_->setMinimum(0);
+    progress_bar_->setValue(percent);
+    parts << QString::number(percent) + "%";
+    if(recent_speed > 0.0)
+    {
+      const qint64 remaining_bytes = std::max<qint64>(0, total - downloaded);
+      const qint64 remaining_seconds = static_cast<qint64>(
+        std::ceil(static_cast<double>(remaining_bytes) / recent_speed));
+      if(remaining_seconds > 0)
+        parts << formatDuration(remaining_seconds);
+    }
+  }
+  else
+  {
+    progress_bar_->setMaximum(0);
+    progress_bar_->setMinimum(0);
+  }
+  parts << formatByteCount(recent_bytes) + "/10s";
+
+  const QString summary = parts.join(" - ");
+  progress_bar_->setFormat(summary);
+  if(ui->download_queue_list->count() > 0)
+  {
+    auto* item = ui->download_queue_list->item(0);
+    const QString base_label = item->data(Qt::UserRole).toString();
+    if(!base_label.isEmpty())
+      item->setText(base_label + " - " + summary);
   }
 }
 

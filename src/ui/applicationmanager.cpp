@@ -7,6 +7,7 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QUrl>
+#include <chrono>
 #include <regex>
 
 namespace sfs = std::filesystem;
@@ -41,20 +42,20 @@ bool performDownload(ImportModInfo& info, ApplicationManager* app_mgr)
   }
   file_name = file_name_str;
 
-  auto progress_callback = [app_mgr](float progress) { app_mgr->sendUpdateProgress(progress); };
   std::ofstream fstream(download_path / file_name, std::ios::binary);
   if(!fstream.is_open())
     throw std::runtime_error("Failed to write to disk.");
   bool message_sent = false;
+  std::chrono::steady_clock::time_point last_progress_emit{};
   cpr::Response response = cpr::Download(
     fstream,
     cpr::Url(info.remote_download_url),
     cpr::ProgressCallback(
-      [app_mgr, &message_sent, &file_name, progress_callback](auto download_total,
-                                                              auto download_now,
-                                                              auto upload_total,
-                                                              auto upload_now,
-                                                              intptr_t user_data)
+      [app_mgr, &message_sent, &file_name, &last_progress_emit](auto download_total,
+                                                                auto download_now,
+                                                                auto upload_total,
+                                                                auto upload_now,
+                                                                intptr_t user_data)
       {
         if(!message_sent && download_total > 0)
         {
@@ -85,8 +86,16 @@ bool performDownload(ImportModInfo& info, ApplicationManager* app_mgr)
               "...");
           message_sent = true;
         }
-        if(download_total != 0)
-          progress_callback((float)download_now / (float)download_total);
+        const auto now = std::chrono::steady_clock::now();
+        const bool total_known = download_total > 0;
+        const bool finished = total_known && download_now >= download_total;
+        if(last_progress_emit == std::chrono::steady_clock::time_point{} ||
+           now - last_progress_emit >= std::chrono::milliseconds(200) || finished)
+        {
+          app_mgr->sendDownloadProgress(static_cast<qint64>(download_now),
+                                        total_known ? static_cast<qint64>(download_total) : 0);
+          last_progress_emit = now;
+        }
         return true;
       }));
   if(response.status_code != 200)
@@ -320,6 +329,11 @@ void ApplicationManager::handleParseError(std::string path, std::string message)
 void ApplicationManager::sendUpdateProgress(float progress)
 {
   emit updateProgress(progress);
+}
+
+void ApplicationManager::sendDownloadProgress(qint64 downloaded, qint64 total)
+{
+  emit downloadProgress(downloaded, total);
 }
 
 void ApplicationManager::sendLogMessage(Log::LogLevel level, QString message)
