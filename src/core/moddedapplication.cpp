@@ -2530,6 +2530,70 @@ const DebugSession* ModdedApplication::debugSession() const
   return &(*debug_session_);
 }
 
+namespace
+{
+/*! \brief File name of the cached NexusMods mod requirement data. */
+constexpr const char* NEXUS_REQUIREMENTS_CACHE_FILE = ".nexus_requirements_cache.json";
+
+Json::Value readNexusRequirementsCache(const sfs::path& staging_dir)
+{
+  Json::Value cache(Json::objectValue);
+  const sfs::path cache_path = staging_dir / NEXUS_REQUIREMENTS_CACHE_FILE;
+  if(!sfs::exists(cache_path))
+    return cache;
+  try
+  {
+    std::ifstream file(cache_path, std::fstream::binary);
+    if(!file.is_open())
+      return cache;
+    file >> cache;
+  }
+  catch(...)
+  {
+    return Json::Value(Json::objectValue);
+  }
+  if(!cache.isObject() || !cache.isMember("mods") || !cache["mods"].isObject())
+    return Json::Value(Json::objectValue);
+  return cache;
+}
+
+void writeNexusRequirementsCache(const sfs::path& staging_dir, const Json::Value& cache)
+{
+  const sfs::path cache_path = staging_dir / NEXUS_REQUIREMENTS_CACHE_FILE;
+  const sfs::path tmp_path = cache_path.string() + ".tmp";
+  std::ofstream file(tmp_path, std::fstream::binary);
+  if(!file.is_open())
+    return;
+  file << cache;
+  file.close();
+  std::error_code error;
+  sfs::rename(tmp_path, cache_path, error);
+  if(error)
+    sfs::remove(tmp_path, error);
+}
+
+Json::Value nexusRequirementsToJson(const nexus::ModRequirements& requirements)
+{
+  Json::Value entry;
+  entry["game_id"] = static_cast<Json::Int64>(requirements.game_id);
+  entry["mod_name"] = requirements.mod_name;
+  entry["requirements"] = Json::Value(Json::arrayValue);
+  for(size_t i = 0; i < requirements.requirements.size(); i++)
+  {
+    const auto& requirement = requirements.requirements[i];
+    Json::Value item;
+    item["modId"] = static_cast<Json::Int64>(requirement.mod_id);
+    item["gameId"] = static_cast<Json::Int64>(requirement.game_id);
+    item["modName"] = requirement.mod_name;
+    item["url"] = requirement.url;
+    item["externalRequirement"] = requirement.external_requirement;
+    item["notes"] = requirement.notes;
+    entry["requirements"][static_cast<int>(i)] = item;
+  }
+  return entry;
+}
+} // namespace
+
 std::vector<DebugUnit> ModdedApplication::buildDebugUnits() const
 {
   auto modExists = [this](int mod_id)
@@ -2586,14 +2650,15 @@ std::vector<DebugUnit> ModdedApplication::buildDebugUnits() const
       iter->second.bindings.push_back(binding);
   };
 
+  std::vector<std::map<std::string, int>> plugin_key_roots(deployers_.size());
   for(int depl_id = 0; depl_id < deployers_.size(); depl_id++)
   {
     Deployer* depl = deployers_[depl_id].get();
     if(auto* plugin = dynamic_cast<PluginDeployer*>(depl))
     {
-      const auto names = plugin->getModNames();
+      const auto keys = plugin->getPluginKeys();
       const auto loadorder = plugin->getLoadorder();
-      const size_t count = std::min(names.size(), loadorder.size());
+      const size_t count = std::min(keys.size(), loadorder.size());
       for(size_t i = 0; i < count; i++)
       {
         const int source_mod = std::get<0>(loadorder[i]);
@@ -2602,9 +2667,10 @@ std::vector<DebugUnit> ModdedApplication::buildDebugUnits() const
         DebugBinding binding;
         binding.deployer_id = depl_id;
         binding.mod_id = source_mod;
-        binding.plugin_name = names[i];
+        binding.plugin_name = keys[i];
         binding.initial_enabled = std::get<1>(loadorder[i]);
         addBinding(source_mod, binding);
+        plugin_key_roots[depl_id][keys[i]] = getRoot(source_mod);
       }
     }
     else if(!depl->isAutonomous())
@@ -2622,6 +2688,197 @@ std::vector<DebugUnit> ModdedApplication::buildDebugUnits() const
     }
   }
 
+  auto addDependency = [&unit_map](int dependent_root,
+                                   int required_root,
+                                   const std::string& required_name,
+                                   const std::string& source)
+  {
+    if(required_root == dependent_root && required_root != -1)
+      return;
+    auto unit_iter = unit_map.find(dependent_root);
+    if(unit_iter == unit_map.end())
+      return;
+    auto& dependencies = unit_iter->second.dependencies;
+    const auto existing = std::find_if(dependencies.begin(),
+                                       dependencies.end(),
+                                       [&](const DebugDependency& dependency)
+                                       {
+                                         return dependency.root_mod_id == required_root &&
+                                                dependency.name == required_name &&
+                                                dependency.source == source;
+                                       });
+    if(existing == dependencies.end())
+      dependencies.push_back({ required_root, required_name, source });
+  };
+
+  for(int depl_id = 0; depl_id < deployers_.size(); depl_id++)
+  {
+    auto* plugin = dynamic_cast<PluginDeployer*>(deployers_[depl_id].get());
+    if(plugin == nullptr)
+      continue;
+    const auto& key_roots = plugin_key_roots[depl_id];
+    for(const auto& [plugin_key, required_key] : plugin->getPluginDependencies())
+    {
+      auto source_iter = key_roots.find(plugin_key);
+      auto required_iter = key_roots.find(required_key);
+      if(source_iter == key_roots.end() || required_iter == key_roots.end())
+        continue;
+      if(source_iter->second == required_iter->second)
+        continue;
+      auto required_unit = unit_map.find(required_iter->second);
+      if(required_unit == unit_map.end())
+        continue;
+      addDependency(source_iter->second,
+                    required_iter->second,
+                    required_unit->second.name,
+                    "Plugin master");
+    }
+  }
+
+  if(nexus::Api::isInitialized())
+  {
+    Json::Value cache = readNexusRequirementsCache(staging_dir_);
+    if(!cache.isMember("mods") || !cache["mods"].isObject())
+      cache["mods"] = Json::Value(Json::objectValue);
+    bool cache_dirty = false;
+    std::map<std::pair<std::string, long>, int> remote_to_root;
+    for(const auto& mod : installed_mods_)
+    {
+      if(!nexus::Api::modUrlIsValid(mod.remote_source))
+        continue;
+      auto domain_and_mod = nexus::Api::extractDomainAndModId(mod.remote_source);
+      if(!domain_and_mod)
+        continue;
+      remote_to_root[{ domain_and_mod->first, domain_and_mod->second }] = getRoot(mod.id);
+    }
+
+    std::map<long, std::string> game_domains;
+    auto resolve_game_domain = [&game_domains](long game_id) -> std::string
+    {
+      auto known_domain = game_domains.find(game_id);
+      if(known_domain != game_domains.end())
+        return known_domain->second;
+      std::string resolved_domain;
+      try
+      {
+        resolved_domain = nexus::Api::getGameDomain(game_id);
+      }
+      catch(const std::exception&)
+      {
+        resolved_domain.clear();
+      }
+      game_domains.emplace(game_id, resolved_domain);
+      return resolved_domain;
+    };
+
+    for(const auto& [remote, source_root] : remote_to_root)
+    {
+      const std::string& domain = remote.first;
+      const long source_mod_id = remote.second;
+      const std::string cache_key = std::format("{}/{}", domain, source_mod_id);
+      const bool have_entry = cache["mods"].isMember(cache_key) &&
+                              cache["mods"][cache_key].isObject() &&
+                              cache["mods"][cache_key].isMember("requirements");
+      Json::Value entry;
+      if(have_entry)
+        entry = cache["mods"][cache_key];
+      else
+      {
+        try
+        {
+          nexus::ModRequirements fetched =
+            nexus::Api::getModRequirements(domain, source_mod_id);
+          entry = nexusRequirementsToJson(fetched);
+          cache["mods"][cache_key] = entry;
+          cache_dirty = true;
+        }
+        catch(const std::exception& error)
+        {
+          log_(Log::LOG_WARNING,
+               std::format("Could not fetch NexusMods requirements for '{}': {}",
+                           cache_key,
+                           error.what()));
+          continue;
+        }
+      }
+      const long mod_game_id = entry.get("game_id", -1).asInt64();
+      if(!entry.isMember("requirements") || !entry["requirements"].isArray())
+        continue;
+      for(const auto& requirement_json : entry["requirements"])
+      {
+        nexus::Requirement requirement(requirement_json);
+        const bool external = requirement.external_requirement;
+        std::string requirement_domain = domain;
+        long required_mod_id = requirement.mod_id;
+        bool has_nexus_identifier = false;
+        if(external)
+        {
+          if(!requirement.url.empty())
+          {
+            auto parsed = nexus::Api::extractDomainAndModId(requirement.url);
+            if(parsed)
+            {
+              requirement_domain = parsed->first;
+              required_mod_id = parsed->second;
+              has_nexus_identifier = true;
+            }
+          }
+        }
+        else if(required_mod_id >= 0)
+        {
+          if(requirement.game_id >= 0 && mod_game_id >= 0 &&
+             requirement.game_id != mod_game_id)
+          {
+            requirement_domain = resolve_game_domain(requirement.game_id);
+          }
+          if(!requirement_domain.empty())
+            has_nexus_identifier = true;
+        }
+
+        int required_root = -1;
+        if(has_nexus_identifier && required_mod_id >= 0)
+        {
+          auto installed_iter = remote_to_root.find({ requirement_domain, required_mod_id });
+          if(installed_iter != remote_to_root.end())
+            required_root = installed_iter->second;
+        }
+        if(required_root == source_root)
+          continue;
+        const std::string source_label =
+          external ? "Nexus requirement (external)" : "Nexus requirement";
+        if(required_root != -1)
+        {
+          auto required_unit = unit_map.find(required_root);
+          const std::string required_name =
+            required_unit != unit_map.end() ? required_unit->second.name :
+                                              requirement.mod_name;
+          addDependency(source_root, required_root, required_name, source_label);
+        }
+        else
+        {
+          std::string required_name = requirement.mod_name;
+          if(required_name.empty())
+          {
+            if(!requirement.url.empty())
+              required_name = requirement.url;
+            else if(requirement.mod_id >= 0)
+              required_name = std::format("Mod {}", requirement.mod_id);
+            else
+              required_name = "Unknown requirement";
+          }
+          addDependency(source_root, -1, required_name, source_label);
+        }
+      }
+    }
+    if(cache_dirty)
+      writeNexusRequirementsCache(staging_dir_, cache);
+  }
+  else
+  {
+    log_(Log::LOG_DEBUG,
+         "NexusMods API key is not initialized; skipping NexusMods requirement lookup.");
+  }
+
   std::vector<DebugUnit> units;
   units.reserve(unit_map.size());
   for(auto& [root, unit] : unit_map)
@@ -2636,6 +2893,16 @@ std::vector<DebugUnit> ModdedApplication::buildDebugUnits() const
                 if(left.mod_id != right.mod_id)
                   return left.mod_id < right.mod_id;
                 return left.plugin_name < right.plugin_name;
+              });
+    std::sort(unit.dependencies.begin(),
+              unit.dependencies.end(),
+              [](const DebugDependency& left, const DebugDependency& right)
+              {
+                if(left.root_mod_id != right.root_mod_id)
+                  return left.root_mod_id < right.root_mod_id;
+                if(left.name != right.name)
+                  return left.name < right.name;
+                return left.source < right.source;
               });
     unit.candidate = std::any_of(unit.bindings.begin(),
                                  unit.bindings.end(),

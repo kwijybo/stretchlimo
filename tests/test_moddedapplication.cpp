@@ -434,3 +434,64 @@ TEST_CASE("Debug sessions snapshot, apply and restore mod states", "[app]")
   REQUIRE_FALSE(app.hasDebugSession());
   REQUIRE_FALSE(sfs::exists(DATA_DIR / "staging" / ModdedApplication::DEBUG_SESSION_FILE_NAME));
 }
+
+TEST_CASE("Debug sessions load cached Nexus requirements as dependencies", "[app]")
+{
+  resetStagingDir();
+  resetAppDir();
+  ModdedApplication app(DATA_DIR / "staging", "test");
+  app.addDeployer({ DeployerFactory::SIMPLEDEPLOYER, "depl0", DATA_DIR / "app", Deployer::hard_link });
+  ImportModInfo info;
+  info.version = "1.0";
+  info.installer = Installer::SIMPLEINSTALLER;
+  info.deployers = { 0 };
+  info.installer_flags = INSTALLER_FLAGS;
+  info.root_level = 0;
+  info.name = "mod 0";
+  info.current_path = DATA_DIR / "source" / "mod0.tar.gz";
+  app.installMod(info);
+  info.name = "mod 1";
+  info.current_path = DATA_DIR / "source" / "mod1.zip";
+  app.installMod(info);
+  app.setModSources(
+    0, "", "https://www.nexusmods.com/skyrimspecialedition/mods/100");
+  app.setModSources(
+    1, "", "https://www.nexusmods.com/skyrimspecialedition/mods/200");
+
+  Json::Value cache;
+  cache["mods"]["skyrimspecialedition/100"]["game_id"] = 1704;
+  cache["mods"]["skyrimspecialedition/100"]["mod_name"] = "mod 0";
+  cache["mods"]["skyrimspecialedition/100"]["requirements"] = Json::Value(Json::arrayValue);
+  cache["mods"]["skyrimspecialedition/200"]["game_id"] = 1704;
+  cache["mods"]["skyrimspecialedition/200"]["mod_name"] = "mod 1";
+  cache["mods"]["skyrimspecialedition/200"]["requirements"][0]["modId"] = 100;
+  cache["mods"]["skyrimspecialedition/200"]["requirements"][0]["gameId"] = 1704;
+  cache["mods"]["skyrimspecialedition/200"]["requirements"][0]["modName"] = "mod 0";
+  cache["mods"]["skyrimspecialedition/200"]["requirements"][0]["url"] = "";
+  cache["mods"]["skyrimspecialedition/200"]["requirements"][0]["externalRequirement"] = false;
+  cache["mods"]["skyrimspecialedition/200"]["requirements"][0]["notes"] = "";
+  {
+    std::ofstream file(DATA_DIR / "staging" / ".nexus_requirements_cache.json",
+                       std::fstream::binary);
+    file << cache;
+  }
+
+  struct ApiKeyReset
+  {
+    ~ApiKeyReset() { nexus::Api::setApiKey(""); }
+  } api_key_reset;
+  nexus::Api::setApiKey("test-key");
+
+  app.startDebugSession();
+  const DebugSession* session = app.debugSession();
+  REQUIRE(session != nullptr);
+  const DebugUnit* unit0 = session->findUnit(0);
+  const DebugUnit* unit1 = session->findUnit(1);
+  REQUIRE(unit0 != nullptr);
+  REQUIRE(unit1 != nullptr);
+  REQUIRE(unit1->dependencies.size() == 1);
+  REQUIRE(unit1->dependencies[0].root_mod_id == 0);
+  REQUIRE(unit1->dependencies[0].name == "mod 0");
+  REQUIRE(unit1->dependencies[0].source == "Nexus requirement");
+  app.clearDebugSession();
+}

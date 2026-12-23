@@ -38,6 +38,27 @@ struct DebugBinding
 };
 
 /*!
+ * \brief A dependency of a debugging unit on another mod or plugin.
+ */
+struct DebugDependency
+{
+  /*! \brief Root mod id of the required unit, or -1 if it is not installed. */
+  int root_mod_id = -1;
+  /*! \brief Display name of the required mod or plugin. */
+  std::string name = "";
+  /*! \brief Where the dependency information came from, e.g. Nexus requirement or Plugin master. */
+  std::string source = "";
+
+  /*! \brief Serializes this dependency to JSON. */
+  Json::Value toJson() const;
+  /*!
+   * \brief Deserializes a dependency from JSON.
+   * \param json Source JSON object.
+   */
+  static DebugDependency fromJson(const Json::Value& json);
+};
+
+/*!
  * \brief A single decision unit in a debugging session.
  *
  * Split mods are treated as one unit and always toggled together.
@@ -52,6 +73,8 @@ struct DebugUnit
   std::vector<int> mod_ids;
   /*! \brief All status bindings of all mods in this unit. */
   std::vector<DebugBinding> bindings;
+  /*! \brief Known dependencies of this unit. */
+  std::vector<DebugDependency> dependencies;
   /*! \brief True if at least one binding was enabled when the session started. */
   bool candidate = false;
 

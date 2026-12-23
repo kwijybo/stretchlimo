@@ -37,6 +37,11 @@ public:
    */
   virtual std::vector<std::string> getModNames() const override;
   /*!
+   * \brief Returns plugin UUID dependency pairs declared in the pak metadata.
+   * \return Pairs of (plugin UUID, required plugin UUID).
+   */
+  virtual std::vector<std::pair<std::string, std::string>> getPluginDependencies() const override;
+  /*!
    * \brief Setter for the active profile. Changes the currently active plugin files
    * to the ones saved in the new profile.
    * \param profile The new profile.

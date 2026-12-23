@@ -54,10 +54,11 @@ public:
    */
   virtual void setModStatus(int mod_id, bool status) override;
   /*!
-   * \brief Sets plugin activation statuses by plugin file name and saves changes once.
+   * \brief Sets plugin activation statuses by plugin key and saves changes once.
    *
-   * Plugins which are currently not present in the load order are ignored.
-   * \param statuses Maps plugin file names to their desired activation status.
+   * Keys are the strings returned by \ref getPluginKeys. Plugins which are currently not
+   * present in the load order are ignored.
+   * \param statuses Maps plugin keys to their desired activation status.
    */
   void setPluginStatuses(const std::map<std::string, bool>& statuses);
   /*!
@@ -70,6 +71,19 @@ public:
    * \return The name vector.
    */
   virtual std::vector<std::string> getModNames() const override;
+  /*!
+   * \brief Returns the stable internal keys of all plugin rows, in load order.
+   * \return The plugin keys. For most deployers these are the plugin file names. For BG3 they
+   * are plugin UUIDs.
+   */
+  std::vector<std::string> getPluginKeys() const;
+  /*!
+   * \brief Returns dependency pairs declared by the plugins, if supported.
+   *
+   * Each pair is (dependent plugin key, required plugin key).
+   * \return The plugin dependency pairs.
+   */
+  virtual std::vector<std::pair<std::string, std::string>> getPluginDependencies() const;
   /*!
    * \brief Adds a new profile and optionally copies it's load order from an existing profile.
    * Profiles are stored in the target directory.

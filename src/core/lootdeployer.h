@@ -109,6 +109,11 @@ public:
   /*! \brief Deletes the config file and all profile files. */
   virtual void cleanup() override;
   /*!
+   * \brief Returns plugin master dependencies parsed from the plugin files.
+   * \return Pairs of (plugin name, required master plugin name).
+   */
+  virtual std::vector<std::pair<std::string, std::string>> getPluginDependencies() const override;
+  /*!
    * \brief Returns all available auto tag names.
    * \return The tag names mapped to how many plugins of that tag exist.
    */

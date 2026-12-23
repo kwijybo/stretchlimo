@@ -569,3 +569,41 @@ void LootDeployer::updatePluginTagsPrivate()
   }
   writePluginTags();
 }
+
+std::vector<std::pair<std::string, std::string>> LootDeployer::getPluginDependencies() const
+{
+  std::vector<std::pair<std::string, std::string>> dependencies;
+  try
+  {
+    auto loot_handle = loot::CreateGameHandle(app_type_, source_path_, dest_path_);
+    std::vector<sfs::path> plugin_paths;
+    plugin_paths.reserve(plugins_.size());
+    for(const auto& [plugin, enabled] : plugins_)
+    {
+      const sfs::path plugin_path = source_path_ / plugin;
+      if(sfs::exists(plugin_path))
+        plugin_paths.emplace_back(plugin_path);
+    }
+    if(plugin_paths.empty())
+      return dependencies;
+    loot_handle->LoadPlugins(plugin_paths, false);
+    for(const auto& [plugin, enabled] : plugins_)
+    {
+      if(!sfs::exists(source_path_ / plugin))
+        continue;
+      auto loaded_plugin = loot_handle->GetPlugin(plugin);
+      if(!loaded_plugin)
+        continue;
+      for(const auto& master : loaded_plugin->GetMasters())
+      {
+        if(master != plugin)
+          dependencies.emplace_back(plugin, master);
+      }
+    }
+  }
+  catch(...)
+  {
+    return {};
+  }
+  return dependencies;
+}

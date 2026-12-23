@@ -119,48 +119,159 @@ private:
 };
 
 /*!
- * \brief Finds a maximal working set by recursively trying to add disabled units.
+ * \brief Dependency index used to keep tested configurations dependency-closed.
+ */
+class SolverContext
+{
+public:
+  SolverContext(const std::vector<DebugUnit>& units) : units_(units)
+  {
+    for(const auto& unit : units_)
+    {
+      units_by_root_[unit.root_mod_id] = &unit;
+      if(unit.candidate)
+        all_candidates_.push_back(unit.root_mod_id);
+    }
+    std::sort(all_candidates_.begin(), all_candidates_.end());
+  }
+
+  /*! \brief Getter for all candidate roots, sorted. */
+  const Config& allCandidates() const
+  {
+    return all_candidates_;
+  }
+
+  /*!
+   * \brief Returns the unit with the given root id, or nullptr if not found.
+   * \param root_mod_id Target root id.
+   */
+  const DebugUnit* findUnit(int root_mod_id) const
+  {
+    auto iter = units_by_root_.find(root_mod_id);
+    if(iter == units_by_root_.end())
+      return nullptr;
+    return iter->second;
+  }
+
+  /*!
+   * \brief Returns the closure of one candidate unit and all its candidate dependencies.
+   * \param root_mod_id Candidate root id.
+   */
+  const Config& unitClosure(int root_mod_id)
+  {
+    auto cached = closure_cache_.find(root_mod_id);
+    if(cached != closure_cache_.end())
+      return cached->second;
+    Config closure;
+    std::set<int> visited;
+    Config pending{ root_mod_id };
+    while(!pending.empty())
+    {
+      const int current = pending.back();
+      pending.pop_back();
+      if(!visited.insert(current).second)
+        continue;
+      const DebugUnit* unit = findUnit(current);
+      if(unit == nullptr || !unit->candidate)
+        continue;
+      closure.push_back(current);
+      for(const auto& dependency : unit->dependencies)
+      {
+        if(dependency.root_mod_id == -1)
+          continue;
+        const DebugUnit* required_unit = findUnit(dependency.root_mod_id);
+        if(required_unit != nullptr && required_unit->candidate)
+          pending.push_back(dependency.root_mod_id);
+      }
+    }
+    std::sort(closure.begin(), closure.end());
+    auto inserted = closure_cache_.emplace(root_mod_id, std::move(closure));
+    return inserted.first->second;
+  }
+
+  /*!
+   * \brief Expands a configuration so every enabled candidate includes all dependencies.
+   *
+   * Dependencies which are not candidate units (missing or disabled before the session) are
+   * never enabled.
+   * \param config Configuration to expand.
+   */
+  Config close(Config config)
+  {
+    Config result;
+    for(int root : config)
+    {
+      const DebugUnit* unit = findUnit(root);
+      if(unit == nullptr || !unit->candidate)
+        continue;
+      result = unionConfig(result, unitClosure(root));
+    }
+    return result;
+  }
+
+private:
+  /*! \brief All units in the session. */
+  const std::vector<DebugUnit>& units_;
+  /*! \brief Lookup map from root mod id to unit. */
+  std::map<int, const DebugUnit*> units_by_root_;
+  /*! \brief Sorted candidate root ids. */
+  Config all_candidates_;
+  /*! \brief Cached dependency closures per candidate root. */
+  std::map<int, Config> closure_cache_;
+};
+
+/*!
+ * \brief Finds a maximal dependency-closed working set by recursively trying to add units.
  *
  * A group that works is added in one step. A group that fails is split into halves so
- * individual good mods can still be added. Every rejected singleton was tested with a subset
- * of the final working set and therefore cannot be added to it.
+ * individual good mods can still be added. Enabling a unit also enables its candidate
+ * dependencies, so configurations never contain a mod without a required dependency.
  */
-Config maximizeWorkingSet(HistoryOracle& oracle, Config working, const Config& remaining)
+Config maximizeWorkingSet(HistoryOracle& oracle, SolverContext& context, Config working, Config todo)
 {
-  if(remaining.empty())
+  todo = differenceConfig(todo, working);
+  if(todo.empty())
     return working;
-  if(remaining.size() == 1)
+  if(todo.size() == 1)
   {
-    Config candidate = addToConfig(working, remaining.front());
+    Config candidate = context.close(unionConfig(working, Config{ todo.front() }));
     if(oracle.test(candidate))
       return candidate;
     return working;
   }
-  const size_t mid = (remaining.size() + 1) / 2;
-  Config first(remaining.begin(), remaining.begin() + mid);
-  Config second(remaining.begin() + mid, remaining.end());
-  Config first_config = unionConfig(working, first);
-  if(oracle.test(first_config))
-    return maximizeWorkingSet(oracle, first_config, second);
-  Config working_after_first = maximizeWorkingSet(oracle, working, first);
-  return maximizeWorkingSet(oracle, working_after_first, second);
+  const size_t mid = (todo.size() + 1) / 2;
+  Config first(todo.begin(), todo.begin() + mid);
+  Config second(todo.begin() + mid, todo.end());
+  Config with_first = context.close(unionConfig(working, first));
+  Config added = differenceConfig(with_first, working);
+  if(oracle.test(with_first))
+  {
+    Config remaining = differenceConfig(todo, added);
+    return maximizeWorkingSet(oracle, context, with_first, remaining);
+  }
+  Config working_after_first = maximizeWorkingSet(oracle, context, working, first);
+  return maximizeWorkingSet(oracle, context, working_after_first, second);
 }
 
 /*!
  * \brief Finds a small subset of known-good units that fails together with a suspect.
  *
- * Uses delta debugging on the known-good set while keeping the suspect enabled. Returns an
- * empty vector if the suspect fails on its own.
+ * Uses delta debugging on the known-good set while keeping the suspect and its required
+ * dependencies enabled. Returns an empty vector if the suspect fails without any additional
+ * known-good mods.
  */
 Config minimizeInteractionPartners(HistoryOracle& oracle,
+                                   SolverContext& context,
                                    int suspect,
                                    const Config& known_good)
 {
-  Config candidates = known_good;
+  Config forced = context.unitClosure(suspect);
+  Config candidates = differenceConfig(known_good, forced);
+  auto makeConfig = [&context, &forced](const Config& subset)
+  { return context.close(unionConfig(forced, subset)); };
+
   if(candidates.empty())
     return {};
-  auto makeConfig = [suspect](const Config& subset)
-  { return addToConfig(subset, suspect); };
 
   int granularity = 2;
   while(true)
@@ -169,9 +280,10 @@ Config minimizeInteractionPartners(HistoryOracle& oracle,
       return {};
     if(candidates.size() == 1)
     {
-      if(!oracle.test(Config{ suspect }))
+      if(!oracle.test(makeConfig({})))
         return {};
-      return candidates;
+      Config actual = makeConfig(candidates);
+      return differenceConfig(actual, forced);
     }
     granularity = std::min<int>(granularity, candidates.size());
     auto chunks = splitIntoChunks(candidates, granularity);
@@ -205,7 +317,10 @@ Config minimizeInteractionPartners(HistoryOracle& oracle,
       continue;
 
     if(granularity >= candidates.size())
-      return candidates;
+    {
+      Config actual = makeConfig(candidates);
+      return differenceConfig(actual, forced);
+    }
     granularity = std::min<int>(candidates.size(), granularity * 2);
   }
 }
@@ -239,6 +354,24 @@ DebugBinding DebugBinding::fromJson(const Json::Value& json)
   return binding;
 }
 
+Json::Value DebugDependency::toJson() const
+{
+  Json::Value json;
+  json["root_mod_id"] = root_mod_id;
+  json["name"] = name;
+  json["source"] = source;
+  return json;
+}
+
+DebugDependency DebugDependency::fromJson(const Json::Value& json)
+{
+  DebugDependency dependency;
+  dependency.root_mod_id = json["root_mod_id"].asInt();
+  dependency.name = json["name"].asString();
+  dependency.source = json["source"].asString();
+  return dependency;
+}
+
 Json::Value DebugUnit::toJson() const
 {
   Json::Value json;
@@ -249,6 +382,8 @@ Json::Value DebugUnit::toJson() const
     json["mod_ids"][static_cast<int>(i)] = mod_ids[i];
   for(size_t i = 0; i < bindings.size(); i++)
     json["bindings"][static_cast<int>(i)] = bindings[i].toJson();
+  for(size_t i = 0; i < dependencies.size(); i++)
+    json["dependencies"][static_cast<int>(i)] = dependencies[i].toJson();
   return json;
 }
 
@@ -267,6 +402,11 @@ DebugUnit DebugUnit::fromJson(const Json::Value& json)
   {
     for(const auto& binding : json["bindings"])
       unit.bindings.push_back(DebugBinding::fromJson(binding));
+  }
+  if(json.isMember("dependencies"))
+  {
+    for(const auto& dependency : json["dependencies"])
+      unit.dependencies.push_back(DebugDependency::fromJson(dependency));
   }
   return unit;
 }
@@ -381,7 +521,8 @@ void DebugSession::addTestResult(const std::vector<int>& enabled, bool worked)
 DebugSolveResult DebugSession::solve() const
 {
   DebugSolveResult result;
-  const Config all_candidates = candidateRoots();
+  SolverContext context(units_);
+  const Config& all_candidates = context.allCandidates();
   if(all_candidates.empty())
   {
     result.type = DebugSolveResult::Type::Concluded;
@@ -392,7 +533,7 @@ DebugSolveResult DebugSession::solve() const
   HistoryOracle oracle(tests_, all_candidates);
   try
   {
-    Config working = maximizeWorkingSet(oracle, {}, all_candidates);
+    Config working = maximizeWorkingSet(oracle, context, {}, all_candidates);
     if(working.empty() && !oracle.test({}))
     {
       result.type = DebugSolveResult::Type::Concluded;
@@ -411,7 +552,7 @@ DebugSolveResult DebugSession::solve() const
     {
       oracle.interaction_phase = true;
       oracle.suspect_root = suspect;
-      Config partners = minimizeInteractionPartners(oracle, suspect, working);
+      Config partners = minimizeInteractionPartners(oracle, context, suspect, working);
       DebugInteraction interaction;
       interaction.suspect_root = suspect;
       interaction.partner_roots = std::move(partners);
@@ -477,7 +618,7 @@ std::string DebugSession::createReport(const DebugConclusion& conclusion,
         conclusion.interactions.end(),
         [root](const auto& item) { return item.suspect_root == root; });
       if(interaction != conclusion.interactions.end() && interaction->standalone)
-        out << " [game failed with all other candidate mods disabled]";
+        out << " [game failed with all unrelated candidate mods disabled]";
       out << "\n";
     }
   }
@@ -525,6 +666,70 @@ std::string DebugSession::createReport(const DebugConclusion& conclusion,
   }
   out << "\n";
 
+  std::vector<std::string> dependency_notes;
+  auto dependencyDescription = [this](const DebugDependency& dependency)
+  {
+    std::string name = dependency.name;
+    if(dependency.root_mod_id != -1)
+    {
+      const auto* required_unit = findUnit(dependency.root_mod_id);
+      if(required_unit != nullptr)
+        name = unitLabel(required_unit, dependency.root_mod_id);
+    }
+    if(!dependency.source.empty())
+      name += std::format(" ({})", dependency.source);
+    return name;
+  };
+  for(const auto& unit : units_)
+  {
+    if(!unit.candidate)
+      continue;
+    const bool is_suspect = containsId(conclusion.suspects, unit.root_mod_id);
+    const bool is_working = containsId(conclusion.working, unit.root_mod_id);
+    if(!is_suspect && !is_working)
+      continue;
+    for(const auto& dependency : unit.dependencies)
+    {
+      if(dependency.root_mod_id == -1)
+      {
+        dependency_notes.push_back(std::format("{} requires {}, which is not installed.",
+                                               unitLabel(&unit, unit.root_mod_id),
+                                               dependencyDescription(dependency)));
+        continue;
+      }
+      const auto* required_unit = findUnit(dependency.root_mod_id);
+      if(required_unit == nullptr)
+      {
+        dependency_notes.push_back(std::format("{} requires {}, which is not installed.",
+                                               unitLabel(&unit, unit.root_mod_id),
+                                               dependencyDescription(dependency)));
+      }
+      else if(!required_unit->candidate)
+      {
+        dependency_notes.push_back(
+          std::format("{} requires {}, which was disabled before the session.",
+                      unitLabel(&unit, unit.root_mod_id),
+                      dependencyDescription(dependency)));
+      }
+      else if(is_suspect && containsId(conclusion.suspects, dependency.root_mod_id))
+      {
+        dependency_notes.push_back(
+          std::format("{} requires {}, which is also a suspect.",
+                      unitLabel(&unit, unit.root_mod_id),
+                      dependencyDescription(dependency)));
+      }
+    }
+  }
+  out << "Dependency notes:\n";
+  if(dependency_notes.empty())
+    out << "- None.\n";
+  else
+  {
+    for(const auto& note : dependency_notes)
+      out << "- " << note << "\n";
+  }
+  out << "\n";
+
   int excluded_mods = 0;
   for(const auto& unit : units_)
   {
@@ -554,7 +759,7 @@ std::string DebugSession::createReport(const DebugConclusion& conclusion,
 Json::Value DebugSession::toJson() const
 {
   Json::Value json;
-  json["version"] = 1;
+  json["version"] = 2;
   json["profile_index"] = profile_index_;
   json["profile_name"] = profile_name_;
   for(size_t i = 0; i < units_.size(); i++)

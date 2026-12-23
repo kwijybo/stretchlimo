@@ -4058,6 +4058,11 @@ void MainWindow::onStartDebug5050()
   DebugStartDialog dialog(can_launch, this);
   if(dialog.exec() != QDialog::Accepted)
     return;
+  if(!nexus::Api::isInitialized() && SettingsDialog::getNexusApiKeyDetails().has_value())
+  {
+    if(!initNexusApiKey())
+      Log::warning("Continuing without a NexusMods API key; NexusMods requirements will not be loaded.");
+  }
   debug_session_active_ = true;
   debug_app_id_ = currentApp();
   debug_app_name_ = ui->app_selection_box->currentText();

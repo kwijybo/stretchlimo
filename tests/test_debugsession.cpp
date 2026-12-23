@@ -184,3 +184,122 @@ TEST_CASE("Debug session can be serialized and resumed", "[debugsession]")
     session = std::move(restored);
   }
 }
+
+namespace
+{
+DebugDependency makeDependency(int root_id, const std::string& name, const std::string& source)
+{
+  DebugDependency dependency;
+  dependency.root_mod_id = root_id;
+  dependency.name = name;
+  dependency.source = source;
+  return dependency;
+}
+} // namespace
+
+TEST_CASE("Debug session handles missing dependency crashes without false suspects", "[debugsession]")
+{
+  std::vector<DebugUnit> units = makeUnits(3);
+  // Mod 1 depends on mod 0. Mod 2 is the real culprit.
+  units[1].dependencies.push_back(makeDependency(0, "Mod 0", "Nexus requirement"));
+  DebugSession session(std::move(units), 0, "Default");
+  auto oracle = [](const std::vector<int>& enabled)
+  {
+    const bool has_d = std::find(enabled.begin(), enabled.end(), 2) != enabled.end();
+    const bool has_a = std::find(enabled.begin(), enabled.end(), 0) != enabled.end();
+    const bool has_c = std::find(enabled.begin(), enabled.end(), 1) != enabled.end();
+    return !(has_d || (has_c && !has_a));
+  };
+  DebugSolveResult result = runSession(session, oracle);
+  REQUIRE(result.conclusion.suspects == std::vector<int>{ 2 });
+  REQUIRE(result.conclusion.working == std::vector<int>{ 0, 1 });
+  for(const auto& test : session.tests())
+  {
+    const bool has_c = std::find(test.enabled.begin(), test.enabled.end(), 1) != test.enabled.end();
+    const bool has_a = std::find(test.enabled.begin(), test.enabled.end(), 0) != test.enabled.end();
+    REQUIRE((!has_c || has_a));
+  }
+}
+
+TEST_CASE("Debug session disables dependents of a suspect dependency", "[debugsession]")
+{
+  std::vector<DebugUnit> units = makeUnits(3);
+  // Mod 1 depends on mod 0. Mod 0 is the culprit.
+  units[1].dependencies.push_back(makeDependency(0, "Mod 0", "Plugin master"));
+  DebugSession session(std::move(units), 0, "Default");
+  auto oracle = [](const std::vector<int>& enabled)
+  { return std::find(enabled.begin(), enabled.end(), 0) == enabled.end(); };
+  DebugSolveResult result = runSession(session, oracle);
+  REQUIRE(result.conclusion.suspects == std::vector<int>{ 0, 1 });
+  REQUIRE(result.conclusion.working == std::vector<int>{ 2 });
+  const std::string report = session.createReport(result.conclusion, "App", "time");
+  REQUIRE(report.find("requires Mod 0 (ID 0) (Plugin master), which is also a suspect.") !=
+          std::string::npos);
+}
+
+TEST_CASE("Debug session keeps dependencies enabled when a dependent is suspect", "[debugsession]")
+{
+  std::vector<DebugUnit> units = makeUnits(3);
+  units[1].dependencies.push_back(makeDependency(0, "Mod 0", "Nexus requirement"));
+  DebugSession session(std::move(units), 0, "Default");
+  auto oracle = [](const std::vector<int>& enabled)
+  { return std::find(enabled.begin(), enabled.end(), 1) == enabled.end(); };
+  DebugSolveResult result = runSession(session, oracle);
+  REQUIRE(result.conclusion.suspects == std::vector<int>{ 1 });
+  REQUIRE(result.conclusion.working == std::vector<int>{ 0, 2 });
+}
+
+TEST_CASE("Debug session reports excluded and missing dependencies", "[debugsession]")
+{
+  std::vector<DebugUnit> units = makeUnits(4);
+  units[0].candidate = false;
+  units[0].bindings[0].initial_enabled = false;
+  // Mod 1 depends on excluded mod 0 and on a missing mod.
+  units[1].dependencies.push_back(makeDependency(0, "Mod 0", "Nexus requirement"));
+  units[1].dependencies.push_back(makeDependency(-1, "Missing Master", "Plugin master"));
+  DebugSession session(std::move(units), 0, "Default");
+  auto oracle = [](const std::vector<int>& enabled)
+  { return std::find(enabled.begin(), enabled.end(), 1) == enabled.end(); };
+  DebugSolveResult result = runSession(session, oracle);
+  REQUIRE(result.conclusion.suspects == std::vector<int>{ 1 });
+  const std::string report = session.createReport(result.conclusion, "App", "time");
+  REQUIRE(report.find("requires Mod 0 (ID 0) (Nexus requirement), which was disabled before the "
+                      "session.") != std::string::npos);
+  REQUIRE(report.find("requires Missing Master (Plugin master), which is not installed.") !=
+          std::string::npos);
+}
+
+TEST_CASE("Debug session interaction analysis does not blame forced dependencies", "[debugsession]")
+{
+  std::vector<DebugUnit> units = makeUnits(4);
+  // Mod 3 depends on mod 0. Mod 3 conflicts with mod 1.
+  units[3].dependencies.push_back(makeDependency(0, "Mod 0", "Nexus requirement"));
+  DebugSession session(std::move(units), 0, "Default");
+  auto oracle = [](const std::vector<int>& enabled)
+  {
+    const bool has_s = std::find(enabled.begin(), enabled.end(), 3) != enabled.end();
+    const bool has_b = std::find(enabled.begin(), enabled.end(), 1) != enabled.end();
+    const bool has_dep = std::find(enabled.begin(), enabled.end(), 0) != enabled.end();
+    return !(has_s && (has_b || !has_dep));
+  };
+  DebugSolveResult result = runSession(session, oracle);
+  REQUIRE(result.conclusion.suspects == std::vector<int>{ 3 });
+  REQUIRE(result.conclusion.working == std::vector<int>{ 0, 1, 2 });
+  REQUIRE(result.conclusion.interactions.size() == 1);
+  REQUIRE(result.conclusion.interactions[0].partner_roots == std::vector<int>{ 1 });
+  REQUIRE_FALSE(result.conclusion.interactions[0].standalone);
+}
+
+TEST_CASE("Debug session serializes dependencies", "[debugsession]")
+{
+  std::vector<DebugUnit> units = makeUnits(2);
+  units[1].dependencies.push_back(makeDependency(0, "Mod 0", "Plugin master"));
+  DebugSession session(std::move(units), 0, "Default");
+  Json::Value json = session.toJson();
+  DebugSession restored = DebugSession::fromJson(json);
+  REQUIRE(restored.units().size() == 2);
+  REQUIRE(restored.units()[1].dependencies.size() == 1);
+  REQUIRE(restored.units()[1].dependencies[0].root_mod_id == 0);
+  REQUIRE(restored.units()[1].dependencies[0].name == "Mod 0");
+  REQUIRE(restored.units()[1].dependencies[0].source == "Plugin master");
+}

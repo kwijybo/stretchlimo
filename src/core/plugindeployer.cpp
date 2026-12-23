@@ -112,6 +112,20 @@ std::vector<std::string> PluginDeployer::getModNames() const
   return names;
 }
 
+std::vector<std::string> PluginDeployer::getPluginKeys() const
+{
+  std::vector<std::string> keys;
+  keys.reserve(plugins_.size());
+  for(const auto& [plugin, enabled] : plugins_)
+    keys.push_back(plugin);
+  return keys;
+}
+
+std::vector<std::pair<std::string, std::string>> PluginDeployer::getPluginDependencies() const
+{
+  return {};
+}
+
 void PluginDeployer::addProfile(int source)
 {
   if(num_profiles_ == 0)

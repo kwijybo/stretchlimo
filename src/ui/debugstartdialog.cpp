@@ -14,6 +14,8 @@ DebugStartDialog::DebugStartDialog(bool can_launch, QWidget* parent) : QDialog(p
     "This will find mods that prevent the game from working by disabling and deploying subsets "
     "of the currently enabled mods.\n\n"
     "Mods that are already disabled are excluded, will never be enabled, and are not tested.\n\n"
+    "Known mod dependencies from NexusMods requirements and plugin metadata are respected: "
+    "dependents are not left enabled without their required mods.\n\n"
     "Each test deploys a configuration and then asks whether the game worked. You can stop at "
     "any time; the mod enabled state from before the session will be restored.\n\n"
     "Start only while the game is currently failing with the enabled mods deployed.",

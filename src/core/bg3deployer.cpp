@@ -459,3 +459,30 @@ void Bg3Deployer::saveSettingsPrivate() const
   file << settings;
   file.close();
 }
+
+std::vector<std::pair<std::string, std::string>> Bg3Deployer::getPluginDependencies() const
+{
+  std::vector<std::pair<std::string, std::string>> dependencies;
+  for(const auto& [uuid, enabled] : plugins_)
+  {
+    auto map_iter = uuid_map_.find(uuid);
+    if(map_iter == uuid_map_.end())
+      continue;
+    auto pak_iter = pak_files_.find(map_iter->second);
+    if(pak_iter == pak_files_.end())
+      continue;
+    const auto& plugins = pak_iter->second.getPlugins();
+    auto plugin_iter = str::find_if(plugins.begin(),
+                                    plugins.end(),
+                                    [&uuid](const auto& plugin)
+                                    { return plugin.getUuid() == uuid; });
+    if(plugin_iter == plugins.end())
+      continue;
+    for(const auto& [dependency_uuid, dependency_name] : plugin_iter->getDependencies())
+    {
+      if(dependency_uuid != uuid)
+        dependencies.emplace_back(uuid, dependency_uuid);
+    }
+  }
+  return dependencies;
+}
