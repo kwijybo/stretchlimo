@@ -80,6 +80,22 @@ void PluginDeployer::setModStatus(int mod_id, bool status)
   writePlugins();
 }
 
+void PluginDeployer::setPluginStatuses(const std::map<std::string, bool>& statuses)
+{
+  bool changed = false;
+  for(auto& [plugin, enabled] : plugins_)
+  {
+    auto iter = statuses.find(plugin);
+    if(iter != statuses.end() && enabled != iter->second)
+    {
+      enabled = iter->second;
+      changed = true;
+    }
+  }
+  if(changed)
+    writePlugins();
+}
+
 std::vector<std::vector<int>> PluginDeployer::getConflictGroups() const
 {
   std::vector<int> group(plugins_.size());

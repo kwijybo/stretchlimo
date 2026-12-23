@@ -12,6 +12,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <regex>
 #include <thread>
 
@@ -1336,4 +1337,274 @@ void ApplicationManager::applyModAction(int app_id, int deployer, int action, in
 {
   if(appIndexIsValid(app_id) && deployerIndexIsValid(app_id, deployer))
     handleExceptions<&ModdedApplication::applyModAction>(app_id, deployer, action, mod_id);
+}
+
+std::string ApplicationManager::currentTimestamp() const
+{
+  const std::time_t now = std::time(nullptr);
+  std::tm local_time{};
+  localtime_r(&now, &local_time);
+  char buffer[32]{};
+  std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &local_time);
+  return std::string(buffer);
+}
+
+void ApplicationManager::checkDebugSessions()
+{
+  std::vector<DebugSessionSummary> sessions;
+  for(int i = 0; i < apps_.size(); i++)
+  {
+    if(!apps_[i].hasDebugSession())
+      continue;
+    const DebugSession* session = apps_[i].debugSession();
+    if(session == nullptr)
+      continue;
+    DebugSessionSummary summary;
+    summary.app_id = i;
+    summary.app_name = apps_[i].name();
+    summary.command = apps_[i].command();
+    summary.profile = session->profileIndex();
+    summary.profile_name = session->profileName();
+    sessions.push_back(std::move(summary));
+  }
+  emit debugSessionsFound(sessions);
+}
+
+void ApplicationManager::startDebugSession(int app_id)
+{
+  if(!appIndexIsValid(app_id))
+  {
+    emit debugSessionError(app_id, "Invalid application.");
+    return;
+  }
+  bool created_session = false;
+  try
+  {
+    apps_[app_id].startDebugSession();
+    created_session = true;
+    DebugSolveResult status = apps_[app_id].solveDebugSession();
+    emitDebugReadyOrFinalize(app_id, status);
+  }
+  catch(const std::exception& error)
+  {
+    emit sendError("50/50 Debugging Error", error.what());
+    if(created_session)
+      cleanupFailedDebugSession(app_id);
+    emit debugSessionError(app_id, QString(error.what()));
+  }
+  catch(...)
+  {
+    const QString message = "An unexpected error occurred while starting 50/50 debugging.";
+    emit sendError("50/50 Debugging Error", message);
+    if(created_session)
+      cleanupFailedDebugSession(app_id);
+    emit debugSessionError(app_id, message);
+  }
+}
+
+void ApplicationManager::resumeDebugSession(int app_id)
+{
+  if(!appIndexIsValid(app_id))
+  {
+    emit debugSessionError(app_id, "Invalid application.");
+    return;
+  }
+  try
+  {
+    const DebugSession* session = apps_[app_id].debugSession();
+    if(session == nullptr)
+      throw std::runtime_error("No persisted debugging session exists.");
+    const int profile = session->profileIndex();
+    if(profile < 0 || profile >= apps_[app_id].getProfileNames().size())
+      throw std::runtime_error("The profile of the debugging session no longer exists.");
+    apps_[app_id].setProfile(profile);
+    DebugSolveResult status = apps_[app_id].solveDebugSession();
+    emitDebugReadyOrFinalize(app_id, status);
+  }
+  catch(const std::exception& error)
+  {
+    emit sendError("50/50 Debugging Error", error.what());
+    cleanupFailedDebugSession(app_id);
+    emit debugSessionError(app_id, QString(error.what()));
+  }
+  catch(...)
+  {
+    const QString message = "An unexpected error occurred while resuming 50/50 debugging.";
+    emit sendError("50/50 Debugging Error", message);
+    cleanupFailedDebugSession(app_id);
+    emit debugSessionError(app_id, message);
+  }
+}
+
+void ApplicationManager::answerDebugSession(int app_id, bool worked)
+{
+  if(!appIndexIsValid(app_id))
+  {
+    emit debugSessionError(app_id, "Invalid application.");
+    return;
+  }
+  try
+  {
+    DebugSolveResult current = apps_[app_id].solveDebugSession();
+    if(current.type == DebugSolveResult::Type::NeedsTest)
+    {
+      apps_[app_id].recordDebugSessionTest(current.pending_config, worked);
+      DebugSolveResult next = apps_[app_id].solveDebugSession();
+      emitDebugReadyOrFinalize(app_id, next);
+    }
+    else
+      emitDebugReadyOrFinalize(app_id, current);
+  }
+  catch(const std::exception& error)
+  {
+    emit sendError("50/50 Debugging Error", error.what());
+    cleanupFailedDebugSession(app_id);
+    emit debugSessionError(app_id, QString(error.what()));
+  }
+  catch(...)
+  {
+    const QString message = "An unexpected error occurred while processing the answer.";
+    emit sendError("50/50 Debugging Error", message);
+    cleanupFailedDebugSession(app_id);
+    emit debugSessionError(app_id, message);
+  }
+}
+
+void ApplicationManager::stopDebugSession(int app_id)
+{
+  if(!appIndexIsValid(app_id))
+  {
+    emit debugSessionError(app_id, "Invalid application.");
+    return;
+  }
+  try
+  {
+    if(apps_[app_id].hasDebugSession())
+    {
+      const DebugSession* session = apps_[app_id].debugSession();
+      if(session != nullptr)
+      {
+        const int profile = session->profileIndex();
+        if(profile >= 0 && profile < apps_[app_id].getProfileNames().size())
+          apps_[app_id].setProfile(profile);
+      }
+      apps_[app_id].restoreDebugSessionState();
+      apps_[app_id].clearDebugSession();
+    }
+    emit debugSessionAborted(app_id);
+  }
+  catch(const std::exception& error)
+  {
+    emit sendError("50/50 Debugging Error", error.what());
+    emit debugSessionError(app_id, QString(error.what()));
+  }
+  catch(...)
+  {
+    const QString message = "An unexpected error occurred while stopping 50/50 debugging.";
+    emit sendError("50/50 Debugging Error", message);
+    emit debugSessionError(app_id, message);
+  }
+}
+
+void ApplicationManager::emitDebugReadyOrFinalize(int app_id, const DebugSolveResult& status)
+{
+  ModdedApplication& app = apps_[app_id];
+  {
+    const DebugSession* active_session = app.debugSession();
+    if(active_session != nullptr)
+    {
+      const int profile = active_session->profileIndex();
+      if(profile >= 0 && profile < app.getProfileNames().size() &&
+         app.currentProfile() != profile)
+        app.setProfile(profile);
+    }
+  }
+  if(status.type == DebugSolveResult::Type::NeedsTest)
+  {
+    app.applyDebugSessionConfig(status.pending_config);
+    app.saveDebugSessionFile();
+    emit debugSessionReady(app_id, makeDebugPromptInfo(app_id, status));
+    return;
+  }
+
+  const DebugSession* session = app.debugSession();
+  if(session == nullptr)
+    throw std::runtime_error("No active debugging session.");
+  const DebugConclusion& conclusion = status.conclusion;
+  DebugConclusionInfo info;
+  info.no_solution = conclusion.no_solution;
+  info.no_candidates = conclusion.no_candidates;
+
+  if(conclusion.no_solution)
+  {
+    app.restoreDebugSessionState();
+  }
+  else if(!conclusion.no_candidates)
+  {
+    app.applyDebugSessionConfig(conclusion.working);
+    std::vector<int> suspect_mod_ids;
+    for(int root : conclusion.suspects)
+    {
+      const DebugUnit* unit = session->findUnit(root);
+      if(unit == nullptr)
+        continue;
+      info.suspect_mods += static_cast<int>(unit->mod_ids.size());
+      suspect_mod_ids.insert(suspect_mod_ids.end(), unit->mod_ids.begin(), unit->mod_ids.end());
+    }
+    app.addSuspectTagToMods(suspect_mod_ids);
+  }
+  for(int root : conclusion.working)
+  {
+    const DebugUnit* unit = session->findUnit(root);
+    if(unit != nullptr && unit->candidate)
+      info.known_good_mods += static_cast<int>(unit->mod_ids.size());
+  }
+  info.report = app.createDebugSessionReport(conclusion, currentTimestamp());
+  app.clearDebugSession();
+  emit debugSessionConcluded(app_id, info);
+}
+
+void ApplicationManager::cleanupFailedDebugSession(int app_id)
+{
+  if(!appIndexIsValid(app_id, false))
+    return;
+  try
+  {
+    if(!apps_[app_id].hasDebugSession())
+      return;
+    const DebugSession* session = apps_[app_id].debugSession();
+    if(session != nullptr)
+    {
+      const int profile = session->profileIndex();
+      if(profile >= 0 && profile < apps_[app_id].getProfileNames().size())
+        apps_[app_id].setProfile(profile);
+    }
+    apps_[app_id].restoreDebugSessionState();
+    apps_[app_id].clearDebugSession();
+  }
+  catch(...)
+  {
+  }
+}
+
+DebugPromptInfo ApplicationManager::makeDebugPromptInfo(int app_id,
+                                                        const DebugSolveResult& status) const
+{
+  DebugPromptInfo info;
+  const DebugSession* session = apps_[app_id].debugSession();
+  if(session == nullptr)
+    return info;
+  info.test_number = static_cast<int>(session->tests().size()) + 1;
+  info.total_candidate_mods = session->candidateModCount();
+  info.enabled_mods = session->enabledModCount(status.pending_config);
+  info.disabled_mods = info.total_candidate_mods - info.enabled_mods;
+  info.interaction_phase = status.interaction_phase;
+  if(status.interaction_phase)
+  {
+    const DebugUnit* unit = session->findUnit(status.suspect_root);
+    if(unit != nullptr)
+      info.suspect_name = unit->name;
+  }
+  info.can_launch = !apps_[app_id].command().empty();
+  return info;
 }

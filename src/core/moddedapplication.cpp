@@ -3,12 +3,14 @@
 #include "installer.h"
 #include "parseerror.h"
 #include "pathutils.h"
+#include "plugindeployer.h"
 #include "reversedeployer.h"
 #include <algorithm>
 #include <fstream>
 #include <map>
 #include <ranges>
 #include <regex>
+#include <set>
 
 namespace sfs = std::filesystem;
 namespace str = std::ranges;
@@ -2093,6 +2095,7 @@ void ModdedApplication::updateState(bool read)
     updateSteamAppId();
 
   updateSteamIconPath();
+  loadDebugSessionFile();
 }
 
 std::string ModdedApplication::getModName(int mod_id) const
@@ -2507,5 +2510,300 @@ void ModdedApplication::updateSteamAppId()
       steam_app_id_ = std::stol(match[1]);
       return;
     }
+  }
+}
+
+int ModdedApplication::currentProfile() const
+{
+  return current_profile_;
+}
+
+bool ModdedApplication::hasDebugSession() const
+{
+  return debug_session_.has_value();
+}
+
+const DebugSession* ModdedApplication::debugSession() const
+{
+  if(!debug_session_)
+    return nullptr;
+  return &(*debug_session_);
+}
+
+std::vector<DebugUnit> ModdedApplication::buildDebugUnits() const
+{
+  auto modExists = [this](int mod_id)
+  {
+    return std::find_if(installed_mods_.begin(),
+                        installed_mods_.end(),
+                        [mod_id](const Mod& mod) { return mod.id == mod_id; }) !=
+           installed_mods_.end();
+  };
+  auto findMod = [this](int mod_id) -> const Mod*
+  {
+    auto iter = std::find_if(installed_mods_.begin(),
+                             installed_mods_.end(),
+                             [mod_id](const Mod& mod) { return mod.id == mod_id; });
+    if(iter == installed_mods_.end())
+      return nullptr;
+    return &(*iter);
+  };
+  auto getRoot = [this, &modExists, &findMod](int mod_id)
+  {
+    int root = mod_id;
+    std::set<int> visited;
+    while(visited.insert(root).second)
+    {
+      const Mod* mod = findMod(root);
+      if(mod == nullptr || mod->parent_mod_id == -1 || !modExists(mod->parent_mod_id))
+        break;
+      root = mod->parent_mod_id;
+    }
+    return root;
+  };
+
+  std::map<int, DebugUnit> unit_map;
+  for(const auto& mod : installed_mods_)
+  {
+    const int root = getRoot(mod.id);
+    auto iter = unit_map.find(root);
+    if(iter == unit_map.end())
+    {
+      DebugUnit unit;
+      unit.root_mod_id = root;
+      const Mod* root_mod = findMod(root);
+      unit.name = root_mod != nullptr ? root_mod->name : mod.name;
+      iter = unit_map.emplace(root, std::move(unit)).first;
+    }
+    iter->second.mod_ids.push_back(mod.id);
+  }
+
+  auto addBinding = [this, &unit_map, &getRoot](int mod_id, const DebugBinding& binding)
+  {
+    const int root = getRoot(mod_id);
+    auto iter = unit_map.find(root);
+    if(iter != unit_map.end())
+      iter->second.bindings.push_back(binding);
+  };
+
+  for(int depl_id = 0; depl_id < deployers_.size(); depl_id++)
+  {
+    Deployer* depl = deployers_[depl_id].get();
+    if(auto* plugin = dynamic_cast<PluginDeployer*>(depl))
+    {
+      const auto names = plugin->getModNames();
+      const auto loadorder = plugin->getLoadorder();
+      const size_t count = std::min(names.size(), loadorder.size());
+      for(size_t i = 0; i < count; i++)
+      {
+        const int source_mod = std::get<0>(loadorder[i]);
+        if(source_mod == -1 || !modExists(source_mod))
+          continue;
+        DebugBinding binding;
+        binding.deployer_id = depl_id;
+        binding.mod_id = source_mod;
+        binding.plugin_name = names[i];
+        binding.initial_enabled = std::get<1>(loadorder[i]);
+        addBinding(source_mod, binding);
+      }
+    }
+    else if(!depl->isAutonomous())
+    {
+      for(const auto& [mod_id, enabled] : depl->getLoadorder())
+      {
+        if(!modExists(mod_id))
+          continue;
+        DebugBinding binding;
+        binding.deployer_id = depl_id;
+        binding.mod_id = mod_id;
+        binding.initial_enabled = enabled;
+        addBinding(mod_id, binding);
+      }
+    }
+  }
+
+  std::vector<DebugUnit> units;
+  units.reserve(unit_map.size());
+  for(auto& [root, unit] : unit_map)
+  {
+    std::sort(unit.mod_ids.begin(), unit.mod_ids.end());
+    std::sort(unit.bindings.begin(),
+              unit.bindings.end(),
+              [](const DebugBinding& left, const DebugBinding& right)
+              {
+                if(left.deployer_id != right.deployer_id)
+                  return left.deployer_id < right.deployer_id;
+                if(left.mod_id != right.mod_id)
+                  return left.mod_id < right.mod_id;
+                return left.plugin_name < right.plugin_name;
+              });
+    unit.candidate = std::any_of(unit.bindings.begin(),
+                                 unit.bindings.end(),
+                                 [](const DebugBinding& binding)
+                                 { return binding.initial_enabled; });
+    units.push_back(std::move(unit));
+  }
+  return units;
+}
+
+void ModdedApplication::startDebugSession()
+{
+  if(debug_session_)
+    throw std::runtime_error("An assisted 50/50 debugging session is already active.");
+  const std::string profile_name =
+    current_profile_ >= 0 && current_profile_ < profile_names_.size() ?
+      profile_names_[current_profile_] :
+      "";
+  debug_session_ = DebugSession(buildDebugUnits(), current_profile_, profile_name);
+  saveDebugSessionFile();
+}
+
+void ModdedApplication::recordDebugSessionTest(const std::vector<int>& enabled, bool worked)
+{
+  if(!debug_session_)
+    throw std::runtime_error("No active debugging session.");
+  debug_session_->addTestResult(enabled, worked);
+  saveDebugSessionFile();
+}
+
+DebugSolveResult ModdedApplication::solveDebugSession() const
+{
+  if(!debug_session_)
+    throw std::runtime_error("No active debugging session.");
+  return debug_session_->solve();
+}
+
+void ModdedApplication::applyDebugSessionConfig(const std::vector<int>& enabled_units)
+{
+  if(!debug_session_)
+    throw std::runtime_error("No active debugging session.");
+
+  std::map<int, std::vector<std::pair<int, bool>>> mod_statuses;
+  std::map<int, std::map<std::string, bool>> plugin_statuses;
+  for(const auto& unit : debug_session_->units())
+  {
+    const bool unit_enabled =
+      std::find(enabled_units.begin(), enabled_units.end(), unit.root_mod_id) !=
+      enabled_units.end();
+    for(const auto& binding : unit.bindings)
+    {
+      const bool desired = binding.initial_enabled && (!unit.candidate || unit_enabled);
+      if(binding.plugin_name.empty())
+        mod_statuses[binding.deployer_id].emplace_back(binding.mod_id, desired);
+      else
+        plugin_statuses[binding.deployer_id][binding.plugin_name] = desired;
+    }
+  }
+
+  for(auto& [depl_id, statuses] : mod_statuses)
+  {
+    if(depl_id < 0 || depl_id >= deployers_.size())
+      continue;
+    Deployer* depl = deployers_[depl_id].get();
+    if(depl->isAutonomous())
+      continue;
+    for(const auto& [mod_id, status] : statuses)
+    {
+      if(depl->hasMod(mod_id))
+        depl->setModStatus(mod_id, status);
+    }
+  }
+  for(auto& [depl_id, statuses] : plugin_statuses)
+  {
+    if(depl_id < 0 || depl_id >= deployers_.size())
+      continue;
+    auto* plugin = dynamic_cast<PluginDeployer*>(deployers_[depl_id].get());
+    if(plugin != nullptr)
+      plugin->setPluginStatuses(statuses);
+  }
+  updateSettings(true);
+  deployMods();
+  // Deploying may re-add plugin rows with a default enabled status, or remove rows whose mod
+  // was just disabled. Reapply plugin statuses by name to preserve the initial disabled state.
+  for(auto& [depl_id, statuses] : plugin_statuses)
+  {
+    if(depl_id < 0 || depl_id >= deployers_.size())
+      continue;
+    auto* plugin = dynamic_cast<PluginDeployer*>(deployers_[depl_id].get());
+    if(plugin != nullptr)
+      plugin->setPluginStatuses(statuses);
+  }
+}
+
+void ModdedApplication::restoreDebugSessionState()
+{
+  if(!debug_session_)
+    return;
+  applyDebugSessionConfig(debug_session_->candidateRoots());
+}
+
+void ModdedApplication::addSuspectTagToMods(const std::vector<int>& mod_ids)
+{
+  if(mod_ids.empty())
+    return;
+  auto iter =
+    std::find_if(manual_tags_.begin(), manual_tags_.end(), [](const auto& tag)
+                 { return tag == std::string("Suspect"); });
+  if(iter == manual_tags_.end())
+    addManualTag("Suspect");
+  addTagsToMods({ "Suspect" }, mod_ids);
+}
+
+std::string ModdedApplication::createDebugSessionReport(const DebugConclusion& conclusion,
+                                                        const std::string& timestamp) const
+{
+  if(!debug_session_)
+    return "";
+  return debug_session_->createReport(conclusion, name_, timestamp);
+}
+
+void ModdedApplication::saveDebugSessionFile() const
+{
+  const sfs::path session_path = staging_dir_ / DEBUG_SESSION_FILE_NAME;
+  if(!debug_session_)
+  {
+    std::error_code error;
+    sfs::remove(session_path, error);
+    return;
+  }
+  const sfs::path tmp_path = session_path.string() + ".tmp";
+  std::ofstream file(tmp_path, std::fstream::binary);
+  if(!file.is_open())
+    throw std::runtime_error(std::format("Could not write debugging session to \"{}\".",
+                                         tmp_path.string()));
+  file << debug_session_->toJson();
+  file.close();
+  sfs::rename(tmp_path, session_path);
+}
+
+void ModdedApplication::clearDebugSession()
+{
+  debug_session_.reset();
+  saveDebugSessionFile();
+}
+
+void ModdedApplication::loadDebugSessionFile()
+{
+  debug_session_.reset();
+  const sfs::path session_path = staging_dir_ / DEBUG_SESSION_FILE_NAME;
+  if(!sfs::exists(session_path))
+    return;
+  try
+  {
+    std::ifstream file(session_path, std::fstream::binary);
+    if(!file.is_open())
+      throw std::runtime_error("Could not open session file.");
+    Json::Value json;
+    file >> json;
+    file.close();
+    debug_session_ = DebugSession::fromJson(json);
+  }
+  catch(const std::exception& error)
+  {
+    log_(Log::LOG_WARNING,
+         std::format("Could not load assisted 50/50 debugging session from \"{}\": {}",
+                     session_path.string(),
+                     error.what()));
+    debug_session_.reset();
   }
 }

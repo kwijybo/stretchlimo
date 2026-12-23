@@ -105,6 +105,8 @@ set(CORE_SOURCES
         src/core/consts.h
         src/core/cryptography.cpp
         src/core/cryptography.h
+        src/core/debugsession.cpp
+        src/core/debugsession.h
         src/core/deployer.cpp
         src/core/deployer.h
         src/core/deployerfactory.cpp
@@ -256,6 +258,10 @@ set(PROJECT_SOURCES
         src/ui/changelogdialog.h
         src/ui/changelogdialog.ui
         src/ui/colors.h
+        src/ui/debugsessiondialog.cpp
+        src/ui/debugsessiondialog.h
+        src/ui/debugstartdialog.cpp
+        src/ui/debugstartdialog.h
         src/ui/conflictsmodel.cpp
         src/ui/conflictsmodel.h
         src/ui/dependencydialog.cpp

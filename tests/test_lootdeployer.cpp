@@ -1,5 +1,6 @@
 #include "../src/core/lootdeployer.h"
 #include "test_utils.h"
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_vector.hpp>
 
@@ -72,4 +73,39 @@ TEST_CASE("Profiles are managed", "[loot]")
                  std::vector<std::tuple<int, bool>>{ { -1, false }, { -1, false }, { -1, true }, { -1, true } }));
   verifyDirsAreEqual(
     DATA_DIR / "target" / "loot" / "target", DATA_DIR / "target" / "loot" / "profiles", true);
+}
+
+TEST_CASE("Plugin statuses can be set by name", "[loot]")
+{
+  resetFiles();
+  LootDeployer depl(
+    DATA_DIR / "target" / "loot" / "source", DATA_DIR / "target" / "loot" / "target", "", false);
+  depl.setPluginStatuses({ { "a.esp", false }, { "d.esp", false }, { "missing.esp", false } });
+  auto names = depl.getModNames();
+  auto loadorder = depl.getLoadorder();
+  REQUIRE(names.size() == loadorder.size());
+  auto statusOf = [&names, &loadorder](const std::string& name)
+  {
+    auto iter = std::find(names.begin(), names.end(), name);
+    REQUIRE(iter != names.end());
+    return std::get<1>(loadorder[iter - names.begin()]);
+  };
+  REQUIRE_FALSE(statusOf("a.esp"));
+  REQUIRE_FALSE(statusOf("c.esp"));
+  REQUIRE(statusOf("Morrowind.esm"));
+  REQUIRE_FALSE(statusOf("d.esp"));
+  LootDeployer depl2(
+    DATA_DIR / "target" / "loot" / "source", DATA_DIR / "target" / "loot" / "target", "", false);
+  auto names2 = depl2.getModNames();
+  auto loadorder2 = depl2.getLoadorder();
+  auto statusOf2 = [&names2, &loadorder2](const std::string& name)
+  {
+    auto iter = std::find(names2.begin(), names2.end(), name);
+    REQUIRE(iter != names2.end());
+    return std::get<1>(loadorder2[iter - names2.begin()]);
+  };
+  REQUIRE(statusOf2("a.esp") == statusOf("a.esp"));
+  REQUIRE(statusOf2("c.esp") == statusOf("c.esp"));
+  REQUIRE(statusOf2("Morrowind.esm") == statusOf("Morrowind.esm"));
+  REQUIRE(statusOf2("d.esp") == statusOf("d.esp"));
 }

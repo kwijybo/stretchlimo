@@ -392,6 +392,25 @@ private:
    * \param message Message of the exception thrown during parsing.
    */
   void handleParseError(std::string path, std::string message);
+  /*!
+   * \brief Emits the next debugging prompt or finalizes the session.
+   * \param app_id Target application.
+   * \param status Solver status.
+   */
+  void emitDebugReadyOrFinalize(int app_id, const DebugSolveResult& status);
+  /*!
+   * \brief Cleans up a debugging session after an error, if possible.
+   * \param app_id Target application.
+   */
+  void cleanupFailedDebugSession(int app_id);
+  /*!
+   * \brief Builds the prompt information for a pending test.
+   * \param app_id Target application.
+   * \param status Pending solver status.
+   */
+  DebugPromptInfo makeDebugPromptInfo(int app_id, const DebugSolveResult& status) const;
+  /*! \brief Returns the current date and time as a human readable string. */
+  std::string currentTimestamp() const;
 
   /*! \brief Counter for the number of instances of this class. */
   inline static int number_of_instances_ = 0;
@@ -534,6 +553,27 @@ signals:
    * \param deploy If True: Deploy mods after checking, else: Undeploy mods.
    */
   void sendExternalChangesInfo(int app_id, ExternalChangesInfo info, int num_deployers, bool deploy);
+  /*!
+   * \brief Emits the list of persisted assisted 50/50 debugging sessions.
+   * \param sessions Summary of each recoverable session.
+   */
+  void debugSessionsFound(std::vector<DebugSessionSummary> sessions);
+  /*!
+   * \brief Emits when a debugging configuration has been deployed and awaits the user's answer.
+   * \param app_id Target application.
+   * \param info Prompt information.
+   */
+  void debugSessionReady(int app_id, DebugPromptInfo info);
+  /*!
+   * \brief Emits when a debugging session has concluded.
+   * \param app_id Target application.
+   * \param info Conclusion and report information.
+   */
+  void debugSessionConcluded(int app_id, DebugConclusionInfo info);
+  /*! \brief Emits after a debugging session was stopped and the previous state restored. */
+  void debugSessionAborted(int app_id);
+  /*! \brief Emits when a debugging operation failed. */
+  void debugSessionError(int app_id, QString message);
   /*!
    * \brief Signals that external changes to files for given app for given deployer have been
    * handled.
@@ -1075,4 +1115,18 @@ public slots:
    * \param mod_id Target mod.
    */
   void applyModAction(int app_id, int deployer, int action, int mod_id);
+  /*! \brief Checks all applications for persisted assisted 50/50 debugging sessions. */
+  void checkDebugSessions();
+  /*! \brief Starts a new assisted 50/50 debugging session for the given application. */
+  void startDebugSession(int app_id);
+  /*! \brief Resumes a persisted assisted 50/50 debugging session for the given application. */
+  void resumeDebugSession(int app_id);
+  /*!
+   * \brief Records the user's answer for the pending debugging test.
+   * \param app_id Target application.
+   * \param worked True if the game worked.
+   */
+  void answerDebugSession(int app_id, bool worked);
+  /*! \brief Stops a debugging session and restores the previous mod state. */
+  void stopDebugSession(int app_id);
 };

@@ -8,6 +8,7 @@
 #include "appinfo.h"
 #include "autotag.h"
 #include "backupmanager.h"
+#include "debugsession.h"
 #include "deployer.h"
 #include "dependencycheck.h"
 #include "deployerinfo.h"
@@ -670,6 +671,55 @@ public:
    * \return The download path.
    */
   std::filesystem::path getDownloadDir() const;
+  /*! \brief Name of the file used to persist an active assisted 50/50 debugging session. */
+  inline static const std::string DEBUG_SESSION_FILE_NAME = ".assisted_5050_session.json";
+  /*! \brief Getter for the currently active profile index. */
+  int currentProfile() const;
+  /*! \brief Returns true if a persisted debugging session exists. */
+  bool hasDebugSession() const;
+  /*! \brief Getter for the active debugging session, or nullptr if none exists. */
+  const DebugSession* debugSession() const;
+  /*!
+   * \brief Captures the initial mod state and creates a new debugging session.
+   * \throws std::runtime_error If a session is already active.
+   */
+  void startDebugSession();
+  /*!
+   * \brief Records the result of the currently pending debugging test.
+   * \param enabled Root ids of candidate units that were enabled for the test.
+   * \param worked True if the game worked.
+   */
+  void recordDebugSessionTest(const std::vector<int>& enabled, bool worked);
+  /*! \brief Computes the next test or conclusion for the active debugging session. */
+  DebugSolveResult solveDebugSession() const;
+  /*!
+   * \brief Applies a configuration to all bindings and deploys all deployers.
+   *
+   * Candidate units in enabled_units have their initially enabled bindings enabled and all
+   * other bindings disabled. Units outside enabled_units are disabled. Bindings which were
+   * disabled when the session started are never enabled.
+   * \param enabled_units Root ids of candidate units to enable.
+   */
+  void applyDebugSessionConfig(const std::vector<int>& enabled_units);
+  /*! \brief Restores every mod binding to its status from before the session and deploys mods. */
+  void restoreDebugSessionState();
+  /*!
+   * \brief Adds the "Suspect" manual tag to the given mods, creating the tag if needed.
+   * \param mod_ids Target mod ids.
+   */
+  void addSuspectTagToMods(const std::vector<int>& mod_ids);
+  /*!
+   * \brief Creates the final debugging report.
+   * \param conclusion Conclusion to report.
+   * \param timestamp Timestamp included in the report.
+   * \return The report text.
+   */
+  std::string createDebugSessionReport(const DebugConclusion& conclusion,
+                                       const std::string& timestamp) const;
+  /*! \brief Persists the active debugging session to the staging directory. */
+  void saveDebugSessionFile() const;
+  /*! \brief Removes the active debugging session and its persisted file. */
+  void clearDebugSession();
 
 private:
   /*! \brief The subdirectory used to store downloads. */
@@ -736,6 +786,8 @@ private:
   std::string export_file_name = "exported_config";
   /*! \brief Steam app id. Or -1 if not a Steam app. */
   long steam_app_id_;
+  /*! \brief Active assisted 50/50 debugging session, if any. */
+  std::optional<DebugSession> debug_session_;
 
   /*!
    * \brief Updates json_settings_ with the current state of this object.
@@ -804,4 +856,8 @@ private:
   void updateSteamIconPath();
   /*! \brief If steam_app_id_ == -1: Try to determine the app id. */
   void updateSteamAppId();
+  /*! \brief Builds the list of debugging units and their bindings from the current state. */
+  std::vector<DebugUnit> buildDebugUnits() const;
+  /*! \brief Loads a persisted debugging session from the staging directory, if present. */
+  void loadDebugSessionFile();
 };

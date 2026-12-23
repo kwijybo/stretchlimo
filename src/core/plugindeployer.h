@@ -54,6 +54,13 @@ public:
    */
   virtual void setModStatus(int mod_id, bool status) override;
   /*!
+   * \brief Sets plugin activation statuses by plugin file name and saves changes once.
+   *
+   * Plugins which are currently not present in the load order are ignored.
+   * \param statuses Maps plugin file names to their desired activation status.
+   */
+  void setPluginStatuses(const std::map<std::string, bool>& statuses);
+  /*!
    * \brief Conflict groups are not supported by this type.
    * \return All plugins in the non conflicting group.
    */

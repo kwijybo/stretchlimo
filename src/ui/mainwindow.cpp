@@ -33,6 +33,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
+#include <QTimer>
 #include <QToolButton>
 #include <QtConcurrent/QtConcurrent>
 #include <algorithm>
@@ -102,6 +103,10 @@ Q_DECLARE_METATYPE(ExternalChangesInfo);
 Q_DECLARE_METATYPE(FileChangeChoices);
 Q_DECLARE_METATYPE(Tool);
 Q_DECLARE_METATYPE(ImportModInfo);
+Q_DECLARE_METATYPE(DebugPromptInfo);
+Q_DECLARE_METATYPE(DebugConclusionInfo);
+Q_DECLARE_METATYPE(DebugSessionSummary);
+Q_DECLARE_METATYPE(std::vector<DebugSessionSummary>);
 
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWindow)
@@ -129,6 +134,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
   setupIpcServer();
   addAction(ui->actionSelect_All);
   setWindowTitle("Stretch Limo");
+  QTimer::singleShot(0, this, [this]() { emit checkDebugSessions(); });
   Log::info("Startup complete");
 }
 
@@ -145,6 +151,12 @@ MainWindow::~MainWindow()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+  if(debug_deploying_)
+  {
+    setStatusMessage("Cannot close while a 50/50 debugging configuration is being deployed", 3000);
+    event->ignore();
+    return;
+  }
   QSettings settings = QSettings(QCoreApplication::applicationName());
   settings.setValue("main/geometry", saveGeometry());
   settings.setValue("main/state", saveState());
@@ -233,6 +245,10 @@ void MainWindow::setupConnections()
   qRegisterMetaType<FileChangeChoices>();
   qRegisterMetaType<Tool>();
   qRegisterMetaType<ImportModInfo>();
+  qRegisterMetaType<DebugPromptInfo>();
+  qRegisterMetaType<DebugConclusionInfo>();
+  qRegisterMetaType<DebugSessionSummary>();
+  qRegisterMetaType<std::vector<DebugSessionSummary>>();
 
   connect(this, &MainWindow::getModInfo,
           app_manager_, &ApplicationManager::getModInfo);
@@ -462,6 +478,26 @@ void MainWindow::setupConnections()
           app_manager_, &ApplicationManager::addModToIgnoreList);
   connect(this, &MainWindow::applyModAction,
           app_manager_, &ApplicationManager::applyModAction);
+  connect(this, &MainWindow::checkDebugSessions,
+          app_manager_, &ApplicationManager::checkDebugSessions);
+  connect(app_manager_, &ApplicationManager::debugSessionsFound,
+          this, &MainWindow::onDebugSessionsFound);
+  connect(this, &MainWindow::startDebugSession,
+          app_manager_, &ApplicationManager::startDebugSession);
+  connect(this, &MainWindow::resumeDebugSession,
+          app_manager_, &ApplicationManager::resumeDebugSession);
+  connect(this, &MainWindow::answerDebugSession,
+          app_manager_, &ApplicationManager::answerDebugSession);
+  connect(this, &MainWindow::stopDebugSession,
+          app_manager_, &ApplicationManager::stopDebugSession);
+  connect(app_manager_, &ApplicationManager::debugSessionReady,
+          this, &MainWindow::onDebugSessionReady);
+  connect(app_manager_, &ApplicationManager::debugSessionConcluded,
+          this, &MainWindow::onDebugSessionConcluded);
+  connect(app_manager_, &ApplicationManager::debugSessionAborted,
+          this, &MainWindow::onDebugSessionAborted);
+  connect(app_manager_, &ApplicationManager::debugSessionError,
+          this, &MainWindow::onDebugSessionError);
 }
 // clang-format on
 
@@ -756,6 +792,20 @@ void MainWindow::setupDialogs()
           &ExportAppConfigDialog::dialogClosed,
           this,
           &MainWindow::onBusyDialogAborted);
+
+  debug_dialog_ = std::make_unique<DebugSessionDialog>();
+  connect(debug_dialog_.get(), &DebugSessionDialog::worked, this, &MainWindow::onDebugWorked);
+  connect(debug_dialog_.get(), &DebugSessionDialog::didNotWork, this, &MainWindow::onDebugDidNotWork);
+  connect(debug_dialog_.get(),
+          &DebugSessionDialog::stopRequested,
+          this,
+          &MainWindow::onDebugStopRequested);
+  connect(debug_dialog_.get(),
+          &DebugSessionDialog::launchRequested,
+          this,
+          &MainWindow::launchDebugApp);
+  connect(
+    debug_dialog_.get(), &DebugSessionDialog::reportClosed, this, &MainWindow::onDebugReportClosed);
 }
 
 void MainWindow::updateModList(const std::vector<ModInfo>& mod_info)
@@ -808,6 +858,11 @@ void MainWindow::setupButtons()
   run_app_action_->setText("Launch");
   run_app_action_->setIcon(QIcon::fromTheme("system-run"));
   connect(run_app_action_, &QAction::triggered, this, &MainWindow::onLaunchAppButtonClicked);
+  debug_app_action_ = new QAction(this);
+  debug_app_action_->setToolTip("Find mods causing crashes by disabling and redeploying subsets");
+  debug_app_action_->setText("Assisted 50/50 Debugging");
+  debug_app_action_->setIcon(QIcon::fromTheme("system-search"));
+  connect(debug_app_action_, &QAction::triggered, this, &MainWindow::onStartDebug5050);
   add_app_action_ = new QAction(this);
   add_app_action_->setToolTip("New Application");
   add_app_action_->setText("New");
@@ -824,8 +879,11 @@ void MainWindow::setupButtons()
   edit_app_action_->setIcon(QIcon::fromTheme("editor"));
   connect(edit_app_action_, &QAction::triggered, this, &MainWindow::on_edit_app_button_clicked);
   QMenu* app_menu = new QMenu(this);
-  app_menu->addActions(
-    QList<QAction*>{ run_app_action_, add_app_action_, remove_app_action_, edit_app_action_ });
+  app_menu->addActions(QList<QAction*>{ run_app_action_,
+                                        debug_app_action_,
+                                        add_app_action_,
+                                        remove_app_action_,
+                                        edit_app_action_ });
   ui->app_tool_button->setDefaultAction(run_app_action_);
   ui->app_tool_button->setMenu(app_menu);
 
@@ -907,6 +965,11 @@ void MainWindow::showEditDeployerDialog(int deployer)
 
 void MainWindow::importMod()
 {
+  if(debug_session_active_)
+  {
+    setStatusMessage("Finish assisted 50/50 debugging before importing mods", 3000);
+    return;
+  }
   ImportModInfo info = mod_import_queue_.top();
   setBusyStatus(true);
   updateDownloadQueue();
@@ -1109,6 +1172,8 @@ void MainWindow::setBusyStatus(bool busy, bool show_progress_bar, bool disable_a
 
   if(disable_app_launch | !busy)
     run_app_action_->setEnabled(!busy);
+  if(debug_app_action_ != nullptr)
+    debug_app_action_->setEnabled(!busy);
 }
 
 int MainWindow::getColumnIndex(QTableWidget* table, QString col_name)
@@ -1632,6 +1697,11 @@ void MainWindow::initRootLevelConditions()
 
 void MainWindow::onModAdded(QList<QUrl> paths)
 {
+  if(debug_session_active_)
+  {
+    setStatusMessage("Finish assisted 50/50 debugging before adding mods", 3000);
+    return;
+  }
   const bool was_empty = mod_import_queue_.empty();
   for(const QUrl& url : paths)
   {
@@ -3571,6 +3641,11 @@ void MainWindow::onGetModDependencies(int app_id,
 
 void MainWindow::onReceiveIpcMessage(QString message)
 {
+  if(debug_session_active_)
+  {
+    Log::warning("Ignoring IPC message while assisted 50/50 debugging is active.");
+    return;
+  }
   activateWindow();
   if(message == "Started")
     return;
@@ -3923,4 +3998,230 @@ void MainWindow::onModActionTriggered(int action)
                       action,
                       ui->deployer_list->currentIndex().data(ModListModel::mod_id_role).toInt());
   emit getDeployerInfo(currentApp(), currentDeployer());
+}
+
+void MainWindow::launchDebugApp()
+{
+  if(debug_command_.isEmpty())
+  {
+    Log::error("No launch command is configured for the application being debugged.");
+    return;
+  }
+  runConcurrent(debug_command_, debug_app_name_, "Application");
+}
+
+void MainWindow::showDebugDialogBusy(const QString& message)
+{
+  debug_deploying_ = true;
+  debug_dialog_->setModal(true);
+  debug_dialog_->showBusy(message);
+  if(!debug_dialog_->isVisible())
+    debug_dialog_->show();
+  debug_dialog_->raise();
+  debug_dialog_->activateWindow();
+  setBusyStatus(true, true, true);
+  setStatusMessage(message);
+}
+
+void MainWindow::refreshDebugUi(int app_id)
+{
+  if(app_id < 0 || app_id >= ui->app_selection_box->count())
+    return;
+  if(app_id != currentApp())
+  {
+    ui->app_selection_box->setCurrentIndex(app_id);
+    return;
+  }
+  emit getProfileNames(app_id, false);
+  emit getDeployerInfo(app_id, currentDeployer());
+  emit getAppInfo(app_id);
+}
+
+void MainWindow::onStartDebug5050()
+{
+  if(debug_session_active_)
+  {
+    setStatusMessage("An assisted 50/50 debugging session is already active", 3000);
+    return;
+  }
+  if(currentApp() < 0)
+    return;
+  if(!mod_import_queue_.empty())
+  {
+    QMessageBox::information(this,
+                             "Assisted 50/50 Debugging",
+                             "Wait for pending mod imports to finish before starting 50/50 "
+                             "debugging.");
+    return;
+  }
+  const bool can_launch = !ui->info_command_label->text().isEmpty();
+  DebugStartDialog dialog(can_launch, this);
+  if(dialog.exec() != QDialog::Accepted)
+    return;
+  debug_session_active_ = true;
+  debug_app_id_ = currentApp();
+  debug_app_name_ = ui->app_selection_box->currentText();
+  debug_command_ = ui->info_command_label->text();
+  debug_auto_launch_ = dialog.autoLaunch();
+  showDebugDialogBusy("Starting 50/50 debugging and deploying the first test configuration...");
+  emit startDebugSession(debug_app_id_);
+}
+
+void MainWindow::onDebugWorked()
+{
+  if(!debug_session_active_ || debug_deploying_)
+    return;
+  showDebugDialogBusy("Processing result and deploying the next test configuration...");
+  emit answerDebugSession(debug_app_id_, true);
+}
+
+void MainWindow::onDebugDidNotWork()
+{
+  if(!debug_session_active_ || debug_deploying_)
+    return;
+  showDebugDialogBusy("Processing result and deploying the next test configuration...");
+  emit answerDebugSession(debug_app_id_, false);
+}
+
+void MainWindow::onDebugStopRequested()
+{
+  if(!debug_session_active_ || debug_deploying_)
+    return;
+  message_box_->setWindowTitle("Stop 50/50 Debugging");
+  message_box_->setText("Stop assisted 50/50 debugging and restore the previous mod state?");
+  message_box_->checkBox()->setHidden(true);
+  const int answer = message_box_->exec();
+  message_box_->setWindowTitle("Confirm Removal");
+  if(answer != QMessageBox::Yes)
+    return;
+  showDebugDialogBusy("Stopping 50/50 debugging and restoring the previous mod state...");
+  emit stopDebugSession(debug_app_id_);
+}
+
+void MainWindow::onDebugReportClosed()
+{
+  debug_session_active_ = false;
+  debug_app_id_ = -1;
+  debug_deploying_ = false;
+  QTimer::singleShot(0, this, [this]() { processNextRecoverableDebugSession(); });
+}
+
+void MainWindow::onDebugSessionReady(int app_id, DebugPromptInfo info)
+{
+  if(!debug_session_active_ || app_id != debug_app_id_)
+    return;
+  debug_deploying_ = false;
+  setBusyStatus(false);
+  setStatusMessage("50/50 debugging: waiting for game result");
+  if(app_id == currentApp())
+  {
+    emit getDeployerInfo(app_id, currentDeployer());
+    emit getModInfo(app_id);
+  }
+  debug_dialog_->setWindowTitle(
+    QString("Assisted 50/50 Debugging - %1").arg(debug_app_name_));
+  debug_dialog_->showPrompt(info);
+  debug_dialog_->raise();
+  debug_dialog_->activateWindow();
+  if(debug_auto_launch_ && info.can_launch)
+    launchDebugApp();
+}
+
+void MainWindow::onDebugSessionConcluded(int app_id, DebugConclusionInfo info)
+{
+  if(app_id != debug_app_id_)
+    return;
+  debug_deploying_ = false;
+  setBusyStatus(false);
+  setStatusMessage(info.no_solution ? "50/50 debugging could not identify a suspect" :
+                                      "50/50 debugging complete",
+                   5000);
+  refreshDebugUi(app_id);
+  debug_dialog_->showReport(QString::fromStdString(info.report));
+  debug_dialog_->raise();
+  debug_dialog_->activateWindow();
+  Log::info(std::format("50/50 debugging concluded: {} mods known good, {} suspect mods.",
+                        info.known_good_mods,
+                        info.suspect_mods));
+}
+
+void MainWindow::onDebugSessionAborted(int app_id)
+{
+  if(app_id != debug_app_id_)
+    return;
+  debug_deploying_ = false;
+  setBusyStatus(false);
+  setStatusMessage("50/50 debugging stopped; previous mod state restored", 5000);
+  if(debug_dialog_->isVisible())
+    debug_dialog_->forceClose();
+  debug_session_active_ = false;
+  debug_app_id_ = -1;
+  refreshDebugUi(app_id);
+  processNextRecoverableDebugSession();
+}
+
+void MainWindow::onDebugSessionError(int app_id, QString message)
+{
+  debug_deploying_ = false;
+  setBusyStatus(false);
+  if(debug_dialog_->isVisible())
+    debug_dialog_->forceClose();
+  debug_session_active_ = false;
+  debug_app_id_ = -1;
+  setStatusMessage("50/50 debugging failed: " + message, 5000);
+  refreshDebugUi(app_id);
+  processNextRecoverableDebugSession();
+}
+
+void MainWindow::onDebugSessionsFound(std::vector<DebugSessionSummary> sessions)
+{
+  if(sessions.empty())
+    return;
+  for(auto& session : sessions)
+    recoverable_debug_sessions_.push_back(std::move(session));
+  processNextRecoverableDebugSession();
+}
+
+void MainWindow::processNextRecoverableDebugSession()
+{
+  if(debug_session_active_ || recoverable_debug_sessions_.empty())
+    return;
+  const DebugSessionSummary summary = recoverable_debug_sessions_.front();
+  recoverable_debug_sessions_.pop_front();
+
+  QSettings settings(QCoreApplication::applicationName());
+  settings.beginGroup(QString::number(summary.app_id));
+  settings.setValue("current_profile", summary.profile);
+  settings.endGroup();
+
+  QMessageBox box(this);
+  box.setIcon(QMessageBox::Question);
+  box.setWindowTitle("Resume 50/50 Debugging");
+  box.setText(QString("An assisted 50/50 debugging session for \"%1\" (profile \"%2\") was "
+                      "interrupted.\n\nResume it, or abort and restore the mod state from before "
+                      "the session?")
+                .arg(QString::fromStdString(summary.app_name))
+                .arg(QString::fromStdString(summary.profile_name)));
+  QPushButton* resume_button = box.addButton("Resume", QMessageBox::AcceptRole);
+  QPushButton* abort_button = box.addButton("Abort", QMessageBox::DestructiveRole);
+  box.setDefaultButton(resume_button);
+  box.setEscapeButton(abort_button);
+  box.exec();
+
+  debug_session_active_ = true;
+  debug_app_id_ = summary.app_id;
+  debug_app_name_ = QString::fromStdString(summary.app_name);
+  debug_command_ = QString::fromStdString(summary.command);
+  debug_auto_launch_ = false;
+
+  if(box.clickedButton() == resume_button)
+  {
+    showDebugDialogBusy("Resuming 50/50 debugging and deploying the current test configuration...");
+    emit resumeDebugSession(summary.app_id);
+  }
+  else
+  {
+    showDebugDialogBusy("Aborting 50/50 debugging and restoring the previous mod state...");
+    emit stopDebugSession(summary.app_id);
+  }
 }

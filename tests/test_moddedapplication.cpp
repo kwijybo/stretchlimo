@@ -3,6 +3,7 @@
 #include "../src/core/moddedapplication.h"
 #include "test_utils.h"
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <catch2/matchers/catch_matchers_vector.hpp>
 #include <iostream>
 #include <ranges>
@@ -350,4 +351,86 @@ TEST_CASE("Mods are uninstalled", "[app]")
   REQUIRE_THAT(app.getLoadorder(1),
                Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 1, true } }));
   verifyDirsAreEqual(DATA_DIR / "staging", DATA_DIR / "target" / "remove" / "version");
+}
+
+TEST_CASE("Debug sessions snapshot, apply and restore mod states", "[app]")
+{
+  resetStagingDir();
+  resetAppDir();
+  ModdedApplication app(DATA_DIR / "staging", "test");
+  app.addDeployer({ DeployerFactory::SIMPLEDEPLOYER, "depl0", DATA_DIR / "app", Deployer::hard_link });
+  ImportModInfo info;
+  info.name = "mod 0";
+  info.version = "1.0";
+  info.installer = Installer::SIMPLEINSTALLER;
+  info.current_path = DATA_DIR / "source" / "mod0.tar.gz";
+  info.deployers = { 0 };
+  info.installer_flags = INSTALLER_FLAGS;
+  info.root_level = 0;
+  app.installMod(info);
+  info.name = "mod 1";
+  info.current_path = DATA_DIR / "source" / "mod1.zip";
+  app.installMod(info);
+  info.name = "mod 2";
+  info.current_path = DATA_DIR / "source" / "mod2.tar.gz";
+  app.installMod(info);
+
+  // Mod 1 is disabled before the session and must never be enabled by it.
+  app.setModStatus(0, 1, false);
+  app.startDebugSession();
+  REQUIRE(app.hasDebugSession());
+  REQUIRE(sfs::exists(DATA_DIR / "staging" / ModdedApplication::DEBUG_SESSION_FILE_NAME));
+  const DebugSession* session = app.debugSession();
+  REQUIRE(session != nullptr);
+  REQUIRE(session->candidateRoots() == std::vector<int>{ 0, 2 });
+  const DebugUnit* unit1 = session->findUnit(1);
+  REQUIRE(unit1 != nullptr);
+  REQUIRE_FALSE(unit1->candidate);
+  {
+    ModdedApplication reloaded(DATA_DIR / "staging", "reloaded");
+    REQUIRE(reloaded.hasDebugSession());
+    const DebugSession* reloaded_session = reloaded.debugSession();
+    REQUIRE(reloaded_session != nullptr);
+    REQUIRE(reloaded_session->profileIndex() == app.currentProfile());
+    REQUIRE(reloaded_session->units().size() == session->units().size());
+  }
+
+  app.applyDebugSessionConfig({ 0 });
+  auto loadorder = app.getLoadorder(0);
+  auto statusOf = [&loadorder](int mod_id)
+  {
+    auto iter = std::find_if(loadorder.begin(),
+                             loadorder.end(),
+                             [mod_id](const auto& item) { return std::get<0>(item) == mod_id; });
+    REQUIRE(iter != loadorder.end());
+    return std::get<1>(*iter);
+  };
+  REQUIRE(statusOf(0));
+  REQUIRE_FALSE(statusOf(1));
+  REQUIRE_FALSE(statusOf(2));
+
+  app.restoreDebugSessionState();
+  loadorder = app.getLoadorder(0);
+  REQUIRE(statusOf(0));
+  REQUIRE_FALSE(statusOf(1));
+  REQUIRE(statusOf(2));
+
+  app.addSuspectTagToMods({ 2 });
+  auto mod_info = app.getModInfo();
+  auto mod2 = std::find_if(mod_info.begin(),
+                          mod_info.end(),
+                           [](const auto& mod) { return mod.mod.id == 2; });
+  REQUIRE(mod2 != mod_info.end());
+  REQUIRE(std::find(mod2->manual_tags.begin(), mod2->manual_tags.end(), "Suspect") !=
+          mod2->manual_tags.end());
+  auto mod1 = std::find_if(mod_info.begin(),
+                          mod_info.end(),
+                           [](const auto& mod) { return mod.mod.id == 1; });
+  REQUIRE(mod1 != mod_info.end());
+  REQUIRE(std::find(mod1->manual_tags.begin(), mod1->manual_tags.end(), "Suspect") ==
+          mod1->manual_tags.end());
+
+  app.clearDebugSession();
+  REQUIRE_FALSE(app.hasDebugSession());
+  REQUIRE_FALSE(sfs::exists(DATA_DIR / "staging" / ModdedApplication::DEBUG_SESSION_FILE_NAME));
 }

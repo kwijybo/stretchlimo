@@ -19,6 +19,8 @@
 #include "backupnamedelegate.h"
 #include "conflictsmodel.h"
 #include "core/importmodinfo.h"
+#include "debugsessiondialog.h"
+#include "debugstartdialog.h"
 #include "dependencydialog.h"
 #include "deployerlistmodel.h"
 #include "deployerlistproxymodel.h"
@@ -227,6 +229,24 @@ private:
   std::unique_ptr<ExportAppConfigDialog> export_app_config_dialog_;
   /*! \brief Reusable dialog for showing changelogs. */
   std::unique_ptr<ChangelogDialog> changelog_dialog_;
+  /*! \brief Dialog used for assisted 50/50 debugging prompts and reports. */
+  std::unique_ptr<DebugSessionDialog> debug_dialog_;
+  /*! \brief True while an assisted 50/50 debugging session is active. */
+  bool debug_session_active_ = false;
+  /*! \brief True while a debugging configuration is being deployed or restored. */
+  bool debug_deploying_ = false;
+  /*! \brief Application id the active debugging session belongs to. */
+  int debug_app_id_ = -1;
+  /*! \brief Display name of the application being debugged. */
+  QString debug_app_name_ = "";
+  /*! \brief Command used to launch the application being debugged. */
+  QString debug_command_ = "";
+  /*! \brief True if the game should be launched automatically after each deployment. */
+  bool debug_auto_launch_ = false;
+  /*! \brief Queued persisted debugging sessions to offer for recovery on startup. */
+  std::deque<DebugSessionSummary> recoverable_debug_sessions_;
+  /*! \brief Action used to start assisted 50/50 debugging. */
+  QAction* debug_app_action_ = nullptr;
   /*! \brief Stores the index in ui->mod_list of a mod before being added to a group. */
   int last_mod_list_index_ = -1;
   /*! \brief Contains all queued mods to be downloaded or extracted. */
@@ -702,6 +722,17 @@ public slots:
   void setupFilters();
   /*! \brief Initializes some ui icons. */
   void setupIcons();
+  /*! \brief Launches the application associated with the active debugging session. */
+  void launchDebugApp();
+  /*!
+   * \brief Refreshes application, profile, deployer, mod and tag views after a debug operation.
+   * \param app_id Application whose state changed.
+   */
+  void refreshDebugUi(int app_id);
+  /*! \brief Shows the session dialog in busy mode and sets the window busy state. */
+  void showDebugDialogBusy(const QString& message);
+  /*! \brief Processes the next queued recoverable debugging session, if any. */
+  void processNextRecoverableDebugSession();
 
 private slots:
   /*! \brief Deploys all mods for the currently active ModdedApplication. */
@@ -1146,8 +1177,60 @@ private slots:
    * \param action Action to be applied to the current mod.
    */
   void onModActionTriggered(int action);
+  /*! \brief Starts assisted 50/50 debugging for the current application. */
+  void onStartDebug5050();
+  /*! \brief Called when the user reports that the game worked. */
+  void onDebugWorked();
+  /*! \brief Called when the user reports that the game did not work. */
+  void onDebugDidNotWork();
+  /*! \brief Called when the user requests to stop debugging. */
+  void onDebugStopRequested();
+  /*! \brief Called when the report page has been closed. */
+  void onDebugReportClosed();
+  /*!
+   * \brief Called when a debugging configuration has been deployed.
+   * \param app_id Target application.
+   * \param info Prompt information.
+   */
+  void onDebugSessionReady(int app_id, DebugPromptInfo info);
+  /*!
+   * \brief Called when a debugging session has concluded.
+   * \param app_id Target application.
+   * \param info Conclusion and report.
+   */
+  void onDebugSessionConcluded(int app_id, DebugConclusionInfo info);
+  /*!
+   * \brief Called after a debugging session was stopped and the state restored.
+   * \param app_id Target application.
+   */
+  void onDebugSessionAborted(int app_id);
+  /*!
+   * \brief Called when a debugging operation failed.
+   * \param app_id Target application.
+   * \param message Error message.
+   */
+  void onDebugSessionError(int app_id, QString message);
+  /*!
+   * \brief Called with persisted debugging sessions found on startup.
+   * \param sessions Recoverable sessions.
+   */
+  void onDebugSessionsFound(std::vector<DebugSessionSummary> sessions);
 
 signals:
+  /*! \brief Requests a check for persisted debugging sessions. */
+  void checkDebugSessions();
+  /*! \brief Starts assisted 50/50 debugging for the given application. */
+  void startDebugSession(int app_id);
+  /*! \brief Resumes a persisted debugging session for the given application. */
+  void resumeDebugSession(int app_id);
+  /*!
+   * \brief Reports the result of the pending debugging test.
+   * \param app_id Target application.
+   * \param worked True if the game worked.
+   */
+  void answerDebugSession(int app_id, bool worked);
+  /*! \brief Stops a debugging session and restores the previous mod state. */
+  void stopDebugSession(int app_id);
   /*!
    * \brief Creates a vector containing information about all installed mods, stored in ModInfo
    * objects for one \ref ModdedApplication "application".
