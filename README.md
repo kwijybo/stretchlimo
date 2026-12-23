@@ -5,7 +5,8 @@
 - Remember the golden rule: you aren't my boss, you're not entitled to anything. Demands will be ignored. Polite requests will be entertained.
 - Don't report any issues you encounter using this version to upstream ([SnazzyPanda](https://github.com/SnazzyPanda/limo) or [Limo](https://github.com/limo-app/limo), unless you have verified it affects those projects as well).
 - You are free to open issues/pull-requests.
-- I have zero interest or experience in C++. All my changes are vibe coded. If that's a problem for you, fork the original and do it yourself.
+- I have zero interest or experience in C++. **All my changes are vibe coded.** If that's a problem for you, fork the original and do it yourself.
+- I use the bazaar method of open source. Code changes will only be made available when a new version is released. This greatly helps me with debugging. Versions with showstopping bugs will not be made public (I'm currently well into the weeds of v2 internally, I'm expecting the first public release to be v2.3)
 - I don't use Arch (btw). I don't intend to support installation via AUR.
 - Your use of this software in conjunction with Nexus Mods services is subject to Nexus Mods' rules. This project doesn't knowingly breach their rules, and if a breach is brought to my attention, it'll be rectified promptly without argument or unnecessary discussion.
 
@@ -34,13 +35,19 @@ General purpose mod manager primarily developed for Linux with support for the [
     - Manage installed plugins
     - Automatically sort the load order
     - Check for issues with installed plugins
-- NexusMods API support:
+- Nexus Mods API support:
     - Check for mod updates
     - View description, changelogs and available files
     - Download mods through Limo
+	- **v2** *Premium users only*: Add mod links directly within the program to automagically download a mod and its dependencies (free users will receive an error message in accordance with Nexus Mods TOS but can still use nxm:// links)
 - OpenMW support:
     - Manages plugin and archive (.bsa) files
     - Supports LOOT
+- **v2** Basic dependency management
+- **v2** Download queue (click the Log button in the bottom-right)
+- **v2** Automatic resume for interrupted downloads
+- **v2** Mod grouping
+- **v2** Assisted 50/50 debugging
 
 ## How Stretch Limo works
 There are two basic concepts you should know in order to understand how Stretch Limo works: The *Staging Directory* and *Deployers*.
@@ -108,7 +115,7 @@ sudo apt install \
 		doxygen
 ```
 
-#### Clone this repository:
+#### Clone this repository:Nexus Mods
 
 ```
 git clone https://github.com/SnazzyPanda/limo.git
@@ -193,10 +200,14 @@ in the app's staging directory. Before creating a Pull Request, rename this file
 
 **Note**: Deploy modes in this file will default to *hard link*, even if you are using sym links. When your configuration is imported by others, symlinks will automatically used instead if hard links do not work.
 
-## Planned features
+## Major new features
 **Mod grouping**
 Currently split mods and mod patches are treated as completely separate from each other. This makes it hard to see which mods belong together and also makes it harder to uninstall them all at once. Grouping them together in a tree view under the base mod will resolve this.
 
+**50/50 debugging assistance**
+Sometimes a combination of mods breaks the game through no fault of the user's. They might interact in some unpredictable way or something. The usual debugging process is to disable half the mods, try it again, then disable another half, try it again, and so on and so on until eventually the game works with just one or two mods left disabled. Stretch Limo will assist with the process, keeping track of which mods are known good and which ones are suspect.
+
+## Planned new features
 **Installation rules**
 Adds user defined rules that can be toggled during mod installation. These rules allow moving or deleting files/ directories that match a certain pattern. This is intended to remove unnecessary files like screenshots and to resolve issues where parts of a mod would have to be moved manually, like *Nemesis* files when using *Pandora* in the case of Skyrim.
 
@@ -210,3 +221,6 @@ For users without a premium account, a semi-automated workflow will be used inst
 
 ## Deployers for other games
 If a game requires more specialized actions, like the current *LOOT Deployer* for Skyrim, in order to be modded, a deployer can be added if there is demand for it.
+
+## AI disclosure (again)
+As I said at the top, Stretch Limo is made possible by AI. If that's a problem for you, fork the original and do it yourself.
