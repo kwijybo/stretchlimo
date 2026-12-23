@@ -162,6 +162,11 @@ void ModdedApplication::installMod(const ImportModInfo& info)
                                info.remote_type,
                                info.parent_mod_id);
   installer_map_[mod_id] = info.installer;
+  for(int deployer : info.deployers)
+  {
+    if(!deployers_[deployer]->isAutonomous())
+      mod_deployers_[mod_id].insert(deployer);
+  }
   progress_node.child(0).advance();
   if(info.target_group_id >= 0)
   {
@@ -223,6 +228,7 @@ void ModdedApplication::uninstallMods(const std::vector<int>& mod_ids,
     }
 
     installed_mods_.erase(mod_iter);
+    mod_deployers_.erase(mod_id);
     std::string installer = Installer::SIMPLEINSTALLER;
     if(installer_type == "" && installer_map_.contains(mod_id))
       installer = installer_map_[mod_id];
@@ -261,6 +267,7 @@ void ModdedApplication::addModToDeployer(int deployer,
 {
   if(!deployers_[deployer]->isAutonomous())
   {
+    mod_deployers_[mod_id].insert(deployer);
     const bool was_added = deployers_[deployer]->addMod(mod_id);
     ProgressNode node(progress_callback_);
     if(update_conflicts && was_added)
@@ -282,6 +289,8 @@ void ModdedApplication::removeModFromDeployer(int deployer,
 {
   if(!deployers_[deployer]->isAutonomous())
   {
+    if(mod_deployers_.contains(mod_id))
+      mod_deployers_[mod_id].erase(deployer);
     const bool was_removed = deployers_[deployer]->removeMod(mod_id);
     ProgressNode node(progress_callback_);
     if(update_conflicts && was_removed)
@@ -360,6 +369,14 @@ void ModdedApplication::removeDeployer(int deployer, bool cleanup)
   if(cleanup)
     deployers_[deployer]->cleanup();
   deployers_.erase(deployers_.begin() + deployer);
+  for(auto& [mod_id, depls] : mod_deployers_)
+  {
+    depls.erase(deployer);
+    std::set<int> shifted;
+    for(int depl : depls)
+      shifted.insert(depl > deployer ? depl - 1 : depl);
+    depls = std::move(shifted);
+  }
   updateSettings(true);
 }
 
@@ -689,62 +706,52 @@ void ModdedApplication::removeModFromGroup(int mod_id,
 {
   if(!group_map_.contains(mod_id))
     return;
-  int group = group_map_[mod_id];
-  groups_[group].erase(std::find(groups_[group].begin(), groups_[group].end(), mod_id));
+  const int group = group_map_[mod_id];
+  auto& group_members = groups_[group];
+  group_members.erase(std::find(group_members.begin(), group_members.end(), mod_id));
+  group_map_.erase(mod_id);
 
-  if(!groups_[group].empty())
+  auto mod_belongs_to_deployer = [this](int target_mod, int deployer)
   {
-    active_group_members_[group] = groups_[group][0];
-    std::vector<std::vector<int>> update_targets;
-    std::vector<float> weights;
+    auto iter = mod_deployers_.find(target_mod);
+    return iter != mod_deployers_.end() && iter->second.contains(deployer);
+  };
+
+  if(!group_members.empty())
+  {
+    const int new_active = group_members[0];
+    active_group_members_[group] = new_active;
     for(int depl = 0; depl < deployers_.size(); depl++)
     {
-      update_targets.push_back({});
-      if(deployers_[depl]->isAutonomous())
+      if(deployers_[depl]->isAutonomous() || !mod_belongs_to_deployer(new_active, depl))
         continue;
       for(int prof = 0; prof < profile_names_.size(); prof++)
       {
         deployers_[depl]->setProfile(prof);
-        auto loadorder = deployers_[depl]->getLoadorder();
-        auto iter = str::find_if(
-          loadorder, [mod_id](const auto& tuple) { return std::get<0>(tuple) == mod_id; });
-        if(iter != loadorder.end())
+        const auto loadorder = deployers_[depl]->getLoadorder();
+        const auto iter = str::find_if(
+          loadorder, [mod_id](const auto& entry) { return std::get<0>(entry) == mod_id; });
+        if(iter != loadorder.end() && !deployers_[depl]->hasMod(new_active))
         {
-          deployers_[depl]->addMod(active_group_members_[group], std::get<1>(*iter), false);
+          deployers_[depl]->addMod(new_active, std::get<1>(*iter), false);
           deployers_[depl]->changeLoadorder(loadorder.size(), iter - loadorder.begin());
-          update_targets[depl].push_back(prof);
-          weights.push_back(loadorder.size());
         }
       }
       deployers_[depl]->setProfile(current_profile_);
     }
-
-    ProgressNode node = progress_node ? **progress_node : ProgressNode(progress_callback_);
-    if(!update_conflicts)
+    if(group_members.size() == 1)
     {
-      node.setTotalSteps(1);
-      node.advance();
-    }
-    else
-    {
-      node.addChildren(weights);
-      int i = 0;
-      for(int depl = 0; depl < update_targets.size(); depl++)
+      group_map_.erase(group_members[0]);
+      groups_.erase(groups_.begin() + group);
+      active_group_members_.erase(active_group_members_.begin() + group);
+      for(auto& pair : group_map_)
       {
-        for(int prof : update_targets[depl])
-        {
-          deployers_[depl]->setProfile(prof);
-          deployers_[depl]->updateConflictGroups(&node.child(i));
-          i++;
-        }
-        deployers_[depl]->setProfile(current_profile_);
+        if(pair.second > group)
+          pair.second--;
       }
     }
   }
-
-  if(groups_[group].size() == 1)
-    group_map_.erase(groups_[group][0]);
-  if(groups_[group].size() < 2)
+  else
   {
     groups_.erase(groups_.begin() + group);
     active_group_members_.erase(active_group_members_.begin() + group);
@@ -754,7 +761,9 @@ void ModdedApplication::removeModFromGroup(int mod_id,
         pair.second--;
     }
   }
-  group_map_.erase(mod_id);
+
+  ProgressNode node = progress_node ? **progress_node : ProgressNode(progress_callback_);
+  updateDeployerGroups(progress_node ? progress_node : &node, update_conflicts);
   updateSettings(true);
 }
 
@@ -1740,6 +1749,13 @@ void ModdedApplication::updateSettings(bool write)
     json_settings_["installed_mods"][i] = installed_mods_[i].toJson();
     json_settings_["installed_mods"][i]["installer"] = installer_map_[installed_mods_[i].id];
   }
+  for(const auto& [mod_id, depls] : mod_deployers_)
+  {
+    Json::Value deployers_json(Json::arrayValue);
+    for(int depl : depls)
+      deployers_json.append(depl);
+    json_settings_["mod_deployers"][std::to_string(mod_id)] = deployers_json;
+  }
 
   for(int depl = 0; depl < deployers_.size(); depl++)
   {
@@ -1830,6 +1846,7 @@ void ModdedApplication::updateState(bool read)
   deployers_.clear();
   groups_.clear();
   group_map_.clear();
+  mod_deployers_.clear();
   active_group_members_.clear();
   profile_names_.clear();
   bak_man_.reset();
@@ -1923,6 +1940,7 @@ void ModdedApplication::updateState(bool read)
     active_group_members_.push_back(groups[group]["active_member"].asInt());
   }
   Json::Value deployers = json_settings_["deployers"];
+  std::map<int, std::set<int>> loadorder_memberships;
   for(int depl = 0; depl < deployers.size(); depl++)
   {
     std::vector<std::string> types = DeployerFactory::DEPLOYER_TYPES;
@@ -1962,6 +1980,7 @@ void ModdedApplication::updateState(bool read)
                           { return m.id == mod_id; }) == installed_mods_.end())
             throw ParseError("Unknown mod id in deployers: " + std::to_string(mod_id) + " in \"" +
                              (staging_dir_ / CONFIG_FILE_NAME).string() + "\"");
+          loadorder_memberships[mod_id].insert(depl);
           if(!group_map_.contains(mod_id) || active_group_members_[group_map_[mod_id]] == mod_id &&
                                                !(deployers_[depl]->isAutonomous()))
             deployers_[depl]->addMod(mod_id, loadorder[mod]["enabled"].asBool(), false);
@@ -1995,6 +2014,37 @@ void ModdedApplication::updateState(bool read)
           profile_names_.size()));
     }
     deployers_[depl]->setProfile(current_profile_);
+  }
+  if(json_settings_.isMember("mod_deployers") && json_settings_["mod_deployers"].isObject())
+  {
+    for(const auto& key : json_settings_["mod_deployers"].getMemberNames())
+    {
+      int mod_id = -1;
+      try
+      {
+        mod_id = std::stoi(key);
+      }
+      catch(const std::exception&)
+      {
+        continue;
+      }
+      if(std::find_if(installed_mods_.begin(),
+                      installed_mods_.end(),
+                      [mod_id](const Mod& mod) { return mod.id == mod_id; }) ==
+         installed_mods_.end())
+        continue;
+      for(const auto& depl : json_settings_["mod_deployers"][key])
+      {
+        const int deployer = depl.asInt();
+        if(deployer >= 0 && deployer < deployers_.size())
+          mod_deployers_[mod_id].insert(deployer);
+      }
+    }
+  }
+  for(const auto& [mod_id, depls] : loadorder_memberships)
+  {
+    for(int depl : depls)
+      mod_deployers_[mod_id].insert(depl);
   }
   Json::Value tools = json_settings_["tools"];
   for(int tool = 0; tool < tools.size(); tool++)
@@ -2054,7 +2104,8 @@ std::string ModdedApplication::getModName(int mod_id) const
   return iter->name;
 }
 
-void ModdedApplication::updateDeployerGroups(std::optional<ProgressNode*> progress_node)
+void ModdedApplication::updateDeployerGroups(std::optional<ProgressNode*> progress_node,
+                                             bool update_conflicts)
 {
   std::vector<std::vector<int>> update_targets;
   for(int depl = 0; depl < deployers_.size(); depl++)
@@ -2062,53 +2113,98 @@ void ModdedApplication::updateDeployerGroups(std::optional<ProgressNode*> progre
     update_targets.push_back({});
     if(deployers_[depl]->isAutonomous())
       continue;
+    auto mod_belongs_to_deployer = [this, depl](int mod_id)
+    {
+      auto iter = mod_deployers_.find(mod_id);
+      if(iter == mod_deployers_.end())
+        return false;
+      return iter->second.contains(depl);
+    };
+    auto is_deployed = [this](int mod_id)
+    {
+      auto iter = group_map_.find(mod_id);
+      if(iter == group_map_.end())
+        return true;
+      return active_group_members_[iter->second] == mod_id;
+    };
     for(int profile = 0; profile < profile_names_.size(); profile++)
     {
       deployers_[depl]->setProfile(profile);
-      std::vector<bool> completed_groups(active_group_members_.size());
-      std::fill(completed_groups.begin(), completed_groups.end(), false);
-      for(const auto& [mod_id, _] : deployers_[depl]->getLoadorder())
+      const auto loadorder = deployers_[depl]->getLoadorder();
+      std::vector<std::tuple<int, bool>> new_loadorder;
+      std::set<int> emitted;
+      auto emit = [&](int mod_id, bool enabled)
       {
-        if(!group_map_.contains(mod_id))
-          continue;
-        const int group = group_map_[mod_id];
-        if(!completed_groups[group])
+        if(emitted.contains(mod_id) || !is_deployed(mod_id))
+          return;
+        if(!mod_deployers_.contains(mod_id))
+          mod_deployers_[mod_id].insert(depl);
+        else if(!mod_belongs_to_deployer(mod_id))
+          return;
+        new_loadorder.emplace_back(mod_id, enabled);
+        emitted.insert(mod_id);
+      };
+      for(const auto& [mod_id, enabled] : loadorder)
+      {
+        const auto group_iter = group_map_.find(mod_id);
+        if(group_iter == group_map_.end())
         {
-          completed_groups[group] = true;
-          if(deployers_[depl]->swapMod(mod_id, active_group_members_[group]))
-            update_targets[depl].push_back(profile);
+          emit(mod_id, enabled);
+          continue;
         }
-        else if(deployers_[depl]->removeMod(mod_id))
-          update_targets[depl].push_back(profile);
+        const int group = group_iter->second;
+        const int active_mod = active_group_members_[group];
+        if(active_mod == mod_id)
+          emit(mod_id, enabled);
+        else if(mod_belongs_to_deployer(active_mod))
+          emit(active_mod, enabled);
+      }
+      for(const auto& mod : installed_mods_)
+        emit(mod.id, true);
+      if(new_loadorder != loadorder)
+      {
+        deployers_[depl]->setLoadorder(new_loadorder);
+        update_targets[depl].push_back(profile);
       }
     }
     deployers_[depl]->setProfile(current_profile_);
   }
   if(progress_node)
   {
-    std::vector<float> weights;
+    if(update_conflicts)
+    {
+      std::vector<float> weights;
+      for(int depl = 0; depl < update_targets.size(); depl++)
+      {
+        for(int profile : update_targets[depl])
+        {
+          deployers_[depl]->setProfile(profile);
+          weights.push_back(deployers_[depl]->getNumMods());
+        }
+        deployers_[depl]->setProfile(current_profile_);
+      }
+      (*progress_node)->addChildren(weights);
+    }
+    else
+    {
+      (*progress_node)->setTotalSteps(1);
+      (*progress_node)->advance();
+    }
+  }
+  if(update_conflicts)
+  {
+    int i = 0;
     for(int depl = 0; depl < update_targets.size(); depl++)
     {
       for(int profile : update_targets[depl])
       {
         deployers_[depl]->setProfile(profile);
-        weights.push_back(deployers_[depl]->getNumMods());
+        deployers_[depl]->updateConflictGroups(progress_node ? &(*progress_node)->child(i)
+                                                             : std::optional<ProgressNode*>{});
+        i++;
       }
       deployers_[depl]->setProfile(current_profile_);
     }
-    (*progress_node)->addChildren(weights);
-  }
-  int i = 0;
-  for(int depl = 0; depl < update_targets.size(); depl++)
-  {
-    for(int profile : update_targets[depl])
-    {
-      deployers_[depl]->setProfile(profile);
-      deployers_[depl]->updateConflictGroups(progress_node ? &(*progress_node)->child(i)
-                                                           : std::optional<ProgressNode*>{});
-      i++;
-    }
-    deployers_[depl]->setProfile(current_profile_);
   }
 }
 

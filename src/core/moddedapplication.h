@@ -23,6 +23,7 @@
 #include "tool.h"
 #include <filesystem>
 #include <json/json.h>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -696,6 +697,11 @@ private:
   std::vector<std::vector<int>> groups_;
   /*! \brief Maps mods to their groups. */
   std::map<int, int> group_map_;
+  /*!
+   * \brief Maps every mod to the deployers it belongs to, independent of its group's active
+   * member.
+   */
+  std::map<int, std::set<int>> mod_deployers_;
   /*! \brief Contains the active member of every group. */
   std::vector<int> active_group_members_;
   /*! \brief Maps mods to the installer used during their installation. */
@@ -764,7 +770,8 @@ private:
    * \brief Updates the load order for every Deployer to reflect the current mod groups.
    * \param progress_node Used to inform about the current progress.
    */
-  void updateDeployerGroups(std::optional<ProgressNode*> progress_node = {});
+  void updateDeployerGroups(std::optional<ProgressNode*> progress_node = {},
+                            bool update_conflicts = true);
   /*!
    * \brief If given mod contains a sub-directory managed by a deployer that is not the given
    * deployer, creates a new mod which contains that sub-directory.

@@ -150,6 +150,53 @@ TEST_CASE("Groups update loadorders", "[app]")
                Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 2, true } }));
 }
 
+TEST_CASE("Grouping mods in different deployers keeps deployer assignments", "[app]")
+{
+  resetStagingDir();
+  ModdedApplication app(DATA_DIR / "staging", "test");
+  app.addDeployer({ DeployerFactory::SIMPLEDEPLOYER, "depl0", DATA_DIR / "app", Deployer::hard_link });
+  app.addDeployer({ DeployerFactory::SIMPLEDEPLOYER, "depl1", DATA_DIR / "app_2", Deployer::hard_link });
+  ImportModInfo info;
+  info.name = "mod 0";
+  info.version = "1.0";
+  info.installer = Installer::SIMPLEINSTALLER;
+  info.current_path = DATA_DIR / "source" / "mod0.tar.gz";
+  info.deployers = { 0 };
+  info.installer_flags = INSTALLER_FLAGS;
+  info.root_level = 0;
+  app.installMod(info);
+  info.name = "mod 1";
+  info.current_path = DATA_DIR / "source" / "mod1.zip";
+  info.deployers = { 1 };
+  app.installMod(info);
+
+  app.createGroup(0, 1);
+  REQUIRE_THAT(app.getLoadorder(0),
+               Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 0, true } }));
+  REQUIRE(app.getLoadorder(1).empty());
+
+  app.changeActiveGroupMember(0, 1);
+  REQUIRE(app.getLoadorder(0).empty());
+  REQUIRE_THAT(app.getLoadorder(1),
+               Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 1, true } }));
+
+  {
+    ModdedApplication reloaded(DATA_DIR / "staging", "test2");
+    REQUIRE(reloaded.getLoadorder(0).empty());
+    REQUIRE_THAT(reloaded.getLoadorder(1),
+                 Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 1, true } }));
+    reloaded.changeActiveGroupMember(0, 0);
+    REQUIRE_THAT(reloaded.getLoadorder(0),
+                 Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 0, true } }));
+    REQUIRE(reloaded.getLoadorder(1).empty());
+    reloaded.removeModFromGroup(0);
+    REQUIRE_THAT(reloaded.getLoadorder(0),
+                 Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 0, true } }));
+    REQUIRE_THAT(reloaded.getLoadorder(1),
+                 Catch::Matchers::Equals(std::vector<std::tuple<int, bool>>{ { 1, true } }));
+  }
+}
+
 TEST_CASE("Mods are split", "[app]")
 {
   resetStagingDir();
