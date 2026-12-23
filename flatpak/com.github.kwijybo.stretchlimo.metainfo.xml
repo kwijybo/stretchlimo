@@ -41,6 +41,22 @@
 
 
   <releases>
+    <release version="2.3.0" date="2026-12-23">
+      <description>
+        <p>Dependency checks and assisted 50/50 debugging</p>
+        <ul>
+          <li>Added NexusMods dependency checks for installed mods, accessible from the mod context menu, with automatic checks after NexusMods installs</li>
+          <li>Added assisted 50/50 debugging to find mods causing crashes by disabling and redeploying subsets of mods across all deployers</li>
+          <li>Assisted 50/50 debugging tracks known-good mods, supports resuming or aborting interrupted sessions, restores the previous state when stopped, tags the minimal suspect set as Suspect and provides an exportable report</li>
+          <li>Assisted 50/50 debugging respects mod dependencies from NexusMods requirements and plugin metadata, never leaves dependents enabled without their required mods, and reports dependency-related findings</li>
+          <li>NexusMods requirement data used by assisted 50/50 debugging is cached in the staging directory for future sessions</li>
+          <li>Flatpak build script now falls back to an extracted SDK chroot when flatpak-builder sandboxing is unavailable</li>
+          <li>Fixed assisted 50/50 debugging misidentifying mods as suspects when a required dependency was disabled during testing</li>
+          <li>Fixed BG3 plugin activation toggling in assisted 50/50 debugging by using stable plugin keys</li>
+          <li>Fixed mod grouping losing mod deployer assignments when removing mods from groups or changing the active group member</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.2.1" date="2026-12-22">
       <description>
         <p>Resumable downloads and persistent queue</p>

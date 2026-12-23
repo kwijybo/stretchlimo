@@ -2,6 +2,50 @@
   "versions":
   [
     {
+      "version" : "2.3.0",
+      "date" : 1798017199,
+      "title" : "Dependency checks and assisted 50/50 debugging",
+      "changes" :
+      [
+        {
+          "type" : 0,
+          "short_description" : "Added NexusMods dependency checks for installed mods, accessible from the mod context menu, with automatic checks after NexusMods installs"
+        },
+        {
+          "type" : 0,
+          "short_description" : "Added assisted 50/50 debugging to find mods causing crashes by disabling and redeploying subsets of mods across all deployers"
+        },
+        {
+          "type" : 0,
+          "short_description" : "Assisted 50/50 debugging tracks known-good mods, supports resuming or aborting interrupted sessions, restores the previous state when stopped, tags the minimal suspect set as Suspect and provides an exportable report"
+        },
+        {
+          "type" : 0,
+          "short_description" : "Assisted 50/50 debugging respects mod dependencies from NexusMods requirements and plugin metadata, never leaves dependents enabled without their required mods, and reports dependency-related findings"
+        },
+        {
+          "type" : 1,
+          "short_description" : "NexusMods requirement data used by assisted 50/50 debugging is cached in the staging directory for future sessions"
+        },
+        {
+          "type" : 1,
+          "short_description" : "Flatpak build script now falls back to an extracted SDK chroot when flatpak-builder sandboxing is unavailable"
+        },
+        {
+          "type" : 2,
+          "short_description" : "Fixed assisted 50/50 debugging misidentifying mods as suspects when a required dependency was disabled during testing"
+        },
+        {
+          "type" : 2,
+          "short_description" : "Fixed BG3 plugin activation toggling in assisted 50/50 debugging by using stable plugin keys"
+        },
+        {
+          "type" : 2,
+          "short_description" : "Fixed mod grouping losing mod deployer assignments when removing mods from groups or changing the active group member"
+        }
+      ]
+    },
+    {
       "version" : "2.2.1",
       "date" : 1797963148,
       "title" : "Resumable downloads and persistent queue",
