@@ -39,12 +39,15 @@ General purpose mod manager primarily developed for Linux with support for the [
     - Check for mod updates
     - View description, changelogs and available files
     - Download mods through Limo
-	- **v2** *Premium users only*: Add mod links directly within the program to automagically download a mod and its dependencies (free users will receive an error message in accordance with Nexus Mods TOS)
+	- **v2** *Premium users only*: Add mod links directly within the program to automagically download a mod and its dependencies (free users will receive an error message in accordance with Nexus Mods TOS but can still use nxm:// links)
 - OpenMW support:
     - Manages plugin and archive (.bsa) files
     - Supports LOOT
 - **v2** Basic dependency management
 - **v2** Download queue (click the Log button in the bottom-right)
+- **v2** Automatic resume for interrupted downloads
+- **v2** Mod grouping
+- **v2** Assisted 50/50 debugging
 
 ## How Stretch Limo works
 There are two basic concepts you should know in order to understand how Stretch Limo works: The *Staging Directory* and *Deployers*.
@@ -197,13 +200,14 @@ in the app's staging directory. Before creating a Pull Request, rename this file
 
 **Note**: Deploy modes in this file will default to *hard link*, even if you are using sym links. When your configuration is imported by others, symlinks will automatically used instead if hard links do not work.
 
-## Planned features
+## Major new features
 **Mod grouping**
 Currently split mods and mod patches are treated as completely separate from each other. This makes it hard to see which mods belong together and also makes it harder to uninstall them all at once. Grouping them together in a tree view under the base mod will resolve this.
 
 **50/50 debugging assistance**
 Sometimes a combination of mods breaks the game through no fault of the user's. They might interact in some unpredictable way or something. The usual debugging process is to disable half the mods, try it again, then disable another half, try it again, and so on and so on until eventually the game works with just one or two mods left disabled. Stretch Limo will assist with the process, keeping track of which mods are known good and which ones are suspect.
 
+## Planned new features
 **Installation rules**
 Adds user defined rules that can be toggled during mod installation. These rules allow moving or deleting files/ directories that match a certain pattern. This is intended to remove unnecessary files like screenshots and to resolve issues where parts of a mod would have to be moved manually, like *Nemesis* files when using *Pandora* in the case of Skyrim.
 
