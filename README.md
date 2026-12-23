@@ -6,7 +6,7 @@
 - Don't report any issues you encounter using this version to upstream ([SnazzyPanda](https://github.com/SnazzyPanda/limo) or [Limo](https://github.com/limo-app/limo), unless you have verified it affects those projects as well).
 - You are free to open issues/pull-requests.
 - I have zero interest or experience in C++. **All my changes are vibe coded.** If that's a problem for you, fork the original and do it yourself.
-- I use the bazaar method of open source. Code changes will only be made available when a new version is released. This greatly helps me with debugging. Versions with showstopping bugs will not be made public (I'm currently well into the weeds of v2 internally, I'm expecting the first public release to be v2.3)
+- I use the cathedral method of open source. Code changes will only be made available when a new version is released. This greatly helps me with debugging. Versions with showstopping bugs will not be made public (I'm currently well into the weeds of v2 internally, I'm expecting the first public release to be v2.3)
 - I don't use Arch (btw). I don't intend to support installation via AUR.
 - Your use of this software in conjunction with Nexus Mods services is subject to Nexus Mods' rules. This project doesn't knowingly breach their rules, and if a breach is brought to my attention, it'll be rectified promptly without argument or unnecessary discussion.
 
