@@ -6,7 +6,7 @@
 - Don't report any issues you encounter using this version to upstream ([SnazzyPanda](https://github.com/SnazzyPanda/limo) or [Limo](https://github.com/limo-app/limo), unless you have verified it affects those projects as well).
 - You are free to open issues/pull-requests.
 - I have zero interest or experience in C++. **All my changes are vibe coded.** If that's a problem for you, fork the original and do it yourself.
-- I use the cathedral method of open source. Code changes will only be made available when a new version is released. This greatly helps me with debugging. Versions with showstopping bugs will not be made public (I'm currently well into the weeds of v2 internally, I'm expecting the first public release to be v2.3)
+- I use the cathedral method of open source. Code changes will only be made available when a new version is released. This greatly helps me with debugging. Versions with showstopping bugs will not be made public (the first public release was v2.3)
 - I don't use Arch (btw). I don't intend to support installation via AUR.
 - Your use of this software in conjunction with Nexus Mods services is subject to Nexus Mods' rules. This project doesn't knowingly breach their rules, and if a breach is brought to my attention, it'll be rectified promptly without argument or unnecessary discussion.
 
@@ -39,15 +39,15 @@ General purpose mod manager primarily developed for Linux with support for the [
     - Check for mod updates
     - View description, changelogs and available files
     - Download mods through Limo
-	- **v2** *Premium users only*: Add mod links directly within the program to automagically download a mod and its dependencies (free users will receive an error message in accordance with Nexus Mods TOS but can still use nxm:// links)
+	- *Premium users only*: Add mod links directly within the program to automagically download a mod and its dependencies (free users will receive an error message in accordance with Nexus Mods TOS but can still use nxm:// links)
 - OpenMW support:
     - Manages plugin and archive (.bsa) files
     - Supports LOOT
-- **v2** Basic dependency management
-- **v2** Download queue (click the Log button in the bottom-right)
-- **v2** Automatic resume for interrupted downloads
-- **v2** Mod grouping
-- **v2** Assisted 50/50 debugging
+- Basic dependency management
+- Download queue (click the Log button in the bottom-right)
+- Automatic resume for interrupted downloads
+- Mod grouping
+- Assisted 50/50 debugging
 
 ## How Stretch Limo works
 There are two basic concepts you should know in order to understand how Stretch Limo works: The *Staging Directory* and *Deployers*.
@@ -72,8 +72,7 @@ flatpak install filename.flatpak
 
 ### Flathub
 
-Not currently available. Perhaps someday.
-~~<https://flathub.org/apps/io.github.limo_app.limo>~~
+I have no idea how to put this on Flathub. Perhaps someday I'll figure it out.
 
 
 ### Build from source
@@ -171,9 +170,7 @@ When successfully built, there should be a `.flatpak` under the `build/` directo
 
 ## Usage Notes
 
-### Flatpak version of Limo
-
-From version 1.0.7 onwards, Limo supports specialized deployer and auto tag imports for Steam games. Currently it only supports Bethesda Games on Steam such as Skyrim, Skyrim SE, and Skyrim VR. ***Flatpak users who want to mod these games using Limo are automatically configured, but it is still recommended to read Limo's [Wiki](https://github.com/limo-app/limo/wiki) even if you are modding these games or not.***
+Stretch Limo supports specialized deployer and auto tag imports for Steam games. Currently it only supports Bethesda Games on Steam such as Skyrim, Skyrim SE, and Skyrim VR. ***Flatpak users who want to mod these games using Limo are automatically configured, but it is still recommended to read Limo's [Wiki](https://github.com/limo-app/limo/wiki) whether you are modding these games or not.***
 
 #### To add tools and run the executable directly to Limo, use:
 
@@ -193,7 +190,7 @@ For GOG users of these games, just find the game's folder. It should be almost s
 
 ## Contributing configurations
 
-From version 1.0.7 onwards, Limo supports specialized deployer and auto tag imports for Steam games. Each configuration is stored in a file named *<STEAM_APP_ID>.json* in the *steam_app_configs* directory of this repository. If you are using Limo to mod a Steam game for which for no configuration file exists or if you want to improve an existing configuration, please consider open a Pull Request.
+Limo supports specialized deployer and auto tag imports for Steam games. Each configuration is stored in a file named *<STEAM_APP_ID>.json* in the *steam_app_configs* directory of this repository. If you are using Limo to mod a Steam game for which for no configuration file exists or if you want to improve an existing configuration, please consider open a Pull Request.
 
 You can export your existing configuration by clicking on the *Export* button in the *App* tab. This will generate the file *exported_config.json*
 in the app's staging directory. Before creating a Pull Request, rename this file to *<STEAM_APP_ID>.json*, e.g. *489830.json* for Skyrim SE, and move it to the *steam_app_configs* directory.
@@ -217,7 +214,7 @@ Many mods and games allow tweaking some settings via config files (often ending 
 **NexusMods collections**
 Adds support for installing collections from NexusMods. This will fetch the collection's mod list through the NexusMods API and automatically install all required mods in the correct order. Optional mods will be selectable, so only the ones you actually want are installed. Automatic downloads will only be possible for users with a premium account, since attempting to download automatically otherwise would violate the NexusMods terms of service.
 
-For users without a premium account, a semi-automated workflow will be used instead: going down the list of mods one by one, the user's default browser will be opened at the correct download page (with the mod manager parameter set to 1). Limo then waits for the user to click through and initiate the download, and continues from there once that mod is downloaded and installed, moving on to the next mod and repeating the process. There will also be a way to stop the installation and remember the progress so far, so it can be resumed later.
+For users without a premium account, a semi-automated workflow will be used instead: going down the list of mods one by one, the user's default browser will be opened at the correct download page (with the mod manager parameter set to 1). Stretch Limo then waits for the user to click through and initiate the download (the only way for Stretch Limo to retrieve the key), and continues from there once that mod is downloaded and installed, moving on to the next mod and repeating the process. There will also be a way to stop the installation and remember the progress so far, so it can be resumed later.
 
 ## Deployers for other games
 If a game requires more specialized actions, like the current *LOOT Deployer* for Skyrim, in order to be modded, a deployer can be added if there is demand for it.
